@@ -1,0 +1,35 @@
+#!/bin/sh
+# mario2p build for Linux and macOS.
+#   scripts/build.sh [path/to/Super Mario Brothers (Japan).fds]
+# 1. If cc65 (ca65/ld65) is installed, reassemble src/ into dist/. Otherwise use the prebuilt dist/.
+# 2. Regenerate the Lua scripts and write the ACE input movies to out/.
+# 3. If you give a disk path, check it is the expected disk.
+# Needs Python 3. cc65: https://cc65.github.io (apt install cc65 / brew install cc65).
+set -e
+cd "$(dirname "$0")/.."
+PY=$(command -v python3 || command -v python || true)
+[ -n "$PY" ] || { echo "Python 3 is required: https://www.python.org/downloads/"; exit 1; }
+AS=$(command -v ca65 || true); LD=$(command -v ld65 || true)
+if [ -n "$CC65" ]; then AS=$CC65/ca65; LD=$CC65/ld65; fi
+mkdir -p build out
+if [ -n "$AS" ] && [ -n "$LD" ]; then
+  echo "== assembling with $AS"
+  for V in dual flicker; do
+    D=0; [ "$V" = dual ] && D=1
+    rm -f build/$V.*
+    "$AS" -D DUALDRAW=$D -I src src/coop.s -o build/$V.o
+    "$LD" -C src/coop.cfg build/$V.o -o build/$V -m build/$V.map
+    "$PY" tools/mario2p.py pack $V build/$V
+  done
+  "$AS" src/loader.s -o build/loader.o
+  "$LD" -C src/loader.cfg build/loader.o -o dist/loader.bin
+else
+  echo "== cc65 not found: using the prebuilt dist/ (install cc65 to rebuild from source)"
+fi
+echo "== Lua scripts"
+"$PY" tools/mario2p.py lua
+echo "== input movies"
+for V in dual flicker; do "$PY" tools/mario2p.py movie -v $V -o out/mario2p-$V.fm2; done
+"$PY" tools/mario2p.py inputs -v dual > out/mario2p-dual-inputs.txt
+echo "wrote out/mario2p-dual-inputs.txt (our part of the button sequence, one line per frame)"
+if [ -n "$1" ]; then echo "== disk check"; "$PY" tools/mario2p.py verify "$1"; fi

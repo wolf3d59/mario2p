@@ -1,0 +1,3 @@
+[submodule "third_party/smb1j-ace-tc"]
+	path = third_party/smb1j-ace-tc
+	url = https://github.com/threecreepio/smb1j-ace-tc

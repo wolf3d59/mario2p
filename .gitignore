@@ -1,0 +1,13 @@
+# never commit game images, BIOS files, emulator states or generated output
+*.fds
+*.nes
+*.rom
+*.bin
+!dist/loader.bin
+*.mst
+*.state
+*.zip
+*.7z
+build/
+out/
+__pycache__/

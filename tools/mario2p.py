@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""mario2p helper: check your disk image, build the ACE input movie, print the button sequence,
+regenerate the Lua scripts. Standard-library Python 3.8+ only.
+
+  python3 tools/mario2p.py verify "Super Mario Brothers (Japan).fds"
+  python3 tools/mario2p.py movie  [-v dual|flicker] [-o mario2p-dual.fm2]
+  python3 tools/mario2p.py inputs [-v dual] [--all] [--csv]
+  python3 tools/mario2p.py lua
+  python3 tools/mario2p.py pack <variant> <ld65-output-prefix>     (used by scripts/build.*)
+
+The movie is threecreepio's smb1j-ace-tc movie with our payload: his setup inputs (from
+initial_setup.fm2) and his trampoline-building inputs, then our second stage and patch stream.
+"""
+import argparse, hashlib, json, os, re, sys, urllib.request
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+DIST = os.path.join(ROOT, "dist")
+LUA = os.path.join(ROOT, "lua")
+
+# The disk this was built and tested against (headerless .fds; a 16-byte fwNES header is ignored).
+DISK_SHA1 = "383ad8e3890a95de9595f0a6087648f51177da13"
+
+# smb1j-ace-tc by threecreepio: https://github.com/threecreepio/smb1j-ace-tc
+ACE_TC_COMMIT = "e253ddbb5fb9e95303305aeeee2dda7a152c9f9e"
+ACE_TC_DIR = os.path.join(ROOT, "third_party", "smb1j-ace-tc")
+ACE_TC_RAW = "https://raw.githubusercontent.com/threecreepio/smb1j-ace-tc/" + ACE_TC_COMMIT + "/"
+
+BUTTONS = "RLDUTSBA"            # fm2 column order; bit 0 = Right ... bit 7 = A
+NAMES = ["Right", "Left", "Down", "Up", "Start", "Select", "B", "A"]
+
+
+# ---------------------------------------------------------------- disk check
+def disk_sides(data):
+    return data[16:] if data[:4] == b"FDS\x1a" else data
+
+def cmd_verify(a):
+    data = open(a.disk, "rb").read()
+    h = hashlib.sha1(disk_sides(data)).hexdigest()
+    ok = h == DISK_SHA1
+    print(f"{a.disk}: SHA-1 {h} {'(matches)' if ok else '(DIFFERENT: expected ' + DISK_SHA1 + ')'}")
+    if data[:4] == b"FDS\x1a":
+        print("  has a 16-byte fwNES header (ignored for the check)")
+    if not ok:
+        print("  The patch addresses are for Super Mario Brothers (Japan), FDS. Another revision or a")
+        print("  modified disk will not work, and save states won't load on it.")
+    return 0 if ok else 1
+
+
+# ---------------------------------------------------------------- patch and stream
+def load_patch(variant):
+    return json.load(open(os.path.join(DIST, f"coop-{variant}.json")))
+
+def records(patch):
+    """the byte stream the second stage reads: touching sites merged, runs split at 255 bytes"""
+    runs = []
+    for addr, hx in sorted(patch):
+        b = bytes.fromhex(hx)
+        if runs and runs[-1][0] + len(runs[-1][1]) == addr:
+            runs[-1][1] += b
+        else:
+            runs.append([addr, bytearray(b)])
+    out = []
+    for addr, b in runs:
+        for o in range(0, len(b), 255):
+            part = b[o:o + 255]
+            out += [(addr + o) & 0xFF, (addr + o) >> 8, len(part), *part]
+    return out + [0, 0]
+
+def stage2():
+    b = open(os.path.join(DIST, "loader.bin"), "rb").read()
+    assert len(b) == 255
+    return b
+
+def payload_frames(variant):
+    """everything after threecreepio's `jsr $5B` frame: our 255-byte stage (pad 1), one pad frame
+    (his trampoline's index runs 0..255, so it reads a 256th byte, stored at $0400), then the stream
+    at 2 bytes per frame"""
+    frames = [(b, 0) for b in stage2()] + [(0, 0)]
+    s = records(load_patch(variant))
+    if len(s) & 1:
+        s.append(0)
+    frames += [(s[i], s[i + 1]) for i in range(0, len(s), 2)]
+    return frames
+
+
+# ---------------------------------------------------------------- threecreepio's front half
+# The following follows smb1j-ace-tc's make_tas.js (threecreepio). After the trigger, the game
+# executes the controller bytes of each frame as an instruction. These inputs clear a few bytes the
+# setup leaves behind, then build his 20-byte trampoline at $5B a bit at a time
+# (INC sets bit 0, ASL shifts), and finally JSR to it.
+TRAMP_AT = 0x5B
+TRAMPOLINE = bytes.fromhex("20b2e120ebe9a675a5f59d0103e675d0ef4c0103")   # his main.s, assembled
+CLEAR = [(0x12, 0x01), (0x13, 0x01), (0x5B, 0xFF), (0x5C, 0xF4), (0x5D, 0x10), (0x6D, 0x01), (0x6E, 0x02)]
+
+def trampoline_frames():
+    out = []
+    for tgt, v in CLEAR:
+        if v & 0xFC:
+            v = 4
+            out.append((0x8F, tgt))
+        while v:
+            out.append((0x6F, tgt)); v >>= 1
+    for n, c in enumerate(TRAMPOLINE):
+        if not c:
+            continue
+        tgt, seq, b = TRAMP_AT + n, [], 0
+        while c:
+            if b: seq.insert(0, (0x0E, tgt))
+            if c & 1: seq.insert(0, (0xEE, tgt))
+            c >>= 1; b += 1
+        out += seq
+    out.append((0x20, TRAMP_AT))
+    i = 1                       # Start/Select bits in two different operands in a row: put a blank between
+    while i < len(out):
+        p, c = out[i - 1][1], out[i][1]
+        if (p & 0x30) and (c & 0x30) and p != c:
+            out.insert(i, (0x0C, 0)); i += 1
+        i += 1
+    return out
+
+def setup_movie(path=None):
+    """threecreepio's initial_setup.fm2: from --setup, the third_party/smb1j-ace-tc submodule, or
+    downloaded at the pinned commit when the submodule isn't checked out"""
+    for p in [path, os.path.join(ACE_TC_DIR, "initial_setup.fm2")]:
+        if p and os.path.exists(p):
+            return open(p, encoding="utf-8").read()
+    url = ACE_TC_RAW + "initial_setup.fm2"
+    print(f"fetching {url}", file=sys.stderr)
+    return urllib.request.urlopen(url, timeout=30).read().decode("utf-8")
+
+
+# ---------------------------------------------------------------- formats
+def fm2_pad(b):
+    return "".join(c if b & (1 << i) else "." for i, c in enumerate(BUTTONS))
+
+def fm2_line(p1, p2):
+    return f"|0|{fm2_pad(p1)}|{fm2_pad(p2)}||"
+
+def parse_fm2(text):
+    pads = []
+    for line in text.splitlines():
+        if line.startswith("|"):
+            f = line.split("|")
+            pads.append(tuple(sum(1 << i for i, c in enumerate(BUTTONS) if c in col) for col in (f[2], f[3])))
+    return pads
+
+def human(b):
+    return "+".join(n for i, n in enumerate(NAMES) if b & (1 << i)) or "-"
+
+def full_movie(variant, setup=None):
+    text = setup_movie(setup).rstrip()
+    n_setup = len(parse_fm2(text))
+    tramp = trampoline_frames()
+    pay = payload_frames(variant)
+    lines = [fm2_line(*f) for f in tramp + pay]
+    return text + "\n" + "\n".join(lines) + "\n", (n_setup, len(tramp), len(pay))
+
+def cmd_movie(a):
+    text, (ns, nt, npay) = full_movie(a.variant, a.setup)
+    out = a.output or f"mario2p-{a.variant}.fm2"
+    open(out, "w", encoding="utf-8", newline="\n").write(text)
+    print(f"{out}: {ns + nt + npay} frames = setup {ns} + trampoline {nt} + our stage and stream {npay}")
+    print("Play it with $9C9D = 08 and $07FC = 01 set (see lua/bizhawk-ace-pokes.lua).")
+
+def cmd_inputs(a):
+    if a.all:
+        text, (ns, nt, npay) = full_movie(a.variant, a.setup)
+        frames = parse_fm2(text); first = 0
+    else:
+        frames = payload_frames(a.variant); first = None
+    if a.csv:
+        print("frame,pad1_hex,pad2_hex,pad1,pad2")
+    for i, (p1, p2) in enumerate(frames):
+        label = i if first is not None else f"+{i}"
+        if a.csv:
+            print(f"{label},{p1:02X},{p2:02X},{human(p1)},{human(p2)}")
+        else:
+            print(f"{label:>6}  {fm2_pad(p1)} {fm2_pad(p2)}   {p1:02X} {p2:02X}   {human(p1):30s} {human(p2)}")
+    if not a.all:
+        print(f"# {len(frames)} frames, counted from the frame after threecreepio's `jsr $5B` frame", file=sys.stderr)
+
+# ---------------------------------------------------------------- Lua
+LUA_HEAD = """-- Generated by tools/mario2p.py lua. Do not edit; edit the generator.
+local MESEN2 = emu.memType.nesMemory ~= nil
+local M = emu.memType.nesMemory or emu.memType.cpu
+local function hexbytes(s)
+  local t = {}
+  for i = 1, #s, 2 do t[#t + 1] = tonumber(s:sub(i, i + 1), 16) end
+  return t
+end
+"""
+
+def lua_install(variant, patch):
+    rows = "\n".join(f'  {{0x{a:04X}, "{h}"}},' for a, h in patch)
+    return f"""-- mario2p: Super Mario Brothers (Japan), FDS: 2-player co-op ("{variant}" build), no ACE needed.
+-- Mesen 0.9.x or Mesen 2: open the disk, then Debug > Script Window > open this file > Run.
+-- The patch is written once the title screen is up, then press Start. Pad 1 is Mario, pad 2 is Luigi.
+-- It stays in RAM until power-off or reloading the disk.
+{LUA_HEAD}
+local patch = {{
+{rows}
+}}
+local done = false
+emu.addEventCallback(function()
+  if done then return end
+  -- the game is loaded ($9C9D is the byte the ACE trigger changes) and the title is idle
+  if emu.read(0x9C9D, M) == 0xA5 and emu.read(0x0770, M) == 0 and emu.read(0x0772, M) == 3 then
+    for _, p in ipairs(patch) do
+      local bytes = hexbytes(p[2])
+      for i = 1, #bytes do emu.write(p[1] + i - 1, bytes[i], M) end
+    end
+    done = true
+    emu.displayMessage("mario2p", "Luigi is in: press Start")
+    emu.log("mario2p: co-op patch installed ({len(patch)} sites)")
+  end
+end, emu.eventType.endFrame)
+"""
+
+def lua_standin(variant):
+    frames = payload_frames(variant)
+    hx = "".join(f"{a:02x}{b:02x}" for a, b in frames)
+    chunks = "\n".join(f'  "{hx[i:i + 120]}",' for i in range(0, len(hx), 120))
+    return f"""-- mario2p: ACE stand-in for Mesen ("{variant}" build).
+-- threecreepio's trigger needs BizHawk's exact timing and does not fire in Mesen. This script stands
+-- in for the trigger and his trampoline-building inputs, then feeds the real second stage and patch
+-- stream through the controllers, exactly as the movie does. It is a way to check the delivery in
+-- Mesen; to just play, use coop-install-{variant}.lua.
+--
+-- Use: open the disk, start a normal 1-player game, then Run this script (Debug > Script Window).
+-- When you are in a level it:
+--   1. sets $9C9D = 08 and $07FC = 01, the state the real trigger leaves,
+--   2. writes threecreepio's 20-byte trampoline to $5B and points the game's NMI vector
+--      ($DFFA, in RAM) at it for one frame,
+--   3. presses the movie's buttons: 255 frames of the second stage, a pad frame, then the patch
+--      (2 bytes per frame on both pads). That's {len(frames)} frames, about {len(frames) / 60:.0f} s.
+-- Then the second stage resets the game to the title with co-op installed.
+-- Don't touch the controllers while it runs.
+{LUA_HEAD}
+local TRAMPOLINE = hexbytes("{TRAMPOLINE.hex()}")
+local FRAMES = hexbytes(table.concat({{
+{chunks}
+}}))
+local N = #FRAMES // 2
+local BTN = {{"right", "left", "down", "up", "start", "select", "b", "a"}}
+
+local frame, hook, wait, vec, done = 0, nil, 0, nil, false
+
+local function pad(b)
+  local t = {{}}
+  for i = 1, 8 do t[BTN[i]] = (b >> (i - 1)) & 1 == 1 end
+  return t
+end
+
+local function setInput(port, t)
+  if MESEN2 then emu.setInput(t, port, 0) else emu.setInput(port, t) end
+end
+
+emu.addEventCallback(function()
+  frame = frame + 1
+  if done then return end
+  if hook == nil then
+    -- wait for a level in progress (OperMode 1, task 3) for a second
+    if emu.read(0x0770, M) == 1 and emu.read(0x0772, M) == 3 then wait = wait + 1 else wait = 0 end
+    if wait < 60 then return end
+    emu.write(0x9C9D, 0x08, M); emu.write(0x07FC, 0x01, M)
+    for i = 1, #TRAMPOLINE do emu.write(0x5B + i - 1, TRAMPOLINE[i], M) end
+    emu.write(0x75, 0, M)                                   -- trampoline index
+    vec = {{emu.read(0xDFFA, M), emu.read(0xDFFB, M)}}
+    emu.write(0xDFFA, 0x5B, M); emu.write(0xDFFB, 0x00, M)  -- next NMI runs the trampoline
+    hook = frame
+    emu.displayMessage("mario2p", "stand-in trigger: streaming the patch")
+  elseif frame == hook + 1 then
+    emu.write(0xDFFA, vec[1], M); emu.write(0xDFFB, vec[2], M)
+  elseif frame > hook + N + 1 then
+    done = true
+    emu.log("mario2p: stream sent; the game should be back on the title with co-op installed")
+  end
+end, emu.eventType.endFrame)
+
+emu.addEventCallback(function()
+  if hook == nil or done then return end
+  local i = frame - hook - 1               -- 0 on the first frame after the hooked NMI
+  local p1, p2 = 0, 0
+  if i >= 0 and i < N then p1, p2 = FRAMES[2 * i + 1], FRAMES[2 * i + 2] end
+  setInput(0, pad(p1)); setInput(1, pad(p2))
+end, emu.eventType.inputPolled)
+"""
+
+def cmd_lua(a):
+    for v in ("dual", "flicker"):
+        for name, text in ((f"coop-install-{v}.lua", lua_install(v, load_patch(v))),
+                           (f"mesen-ace-standin-{v}.lua", lua_standin(v))):
+            open(os.path.join(LUA, name), "w", encoding="utf-8", newline="\n").write(text)
+            print("wrote lua/" + name)
+
+
+# ---------------------------------------------------------------- pack (build scripts)
+def cmd_pack(a):
+    """collect ld65's per-area output files (<prefix>.<area>) into dist/coop-<variant>.json"""
+    cfg = open(os.path.join(ROOT, "src", "coop.cfg")).read()
+    out, total = [], 0
+    for name, start in re.findall(r"(\w+):\s*start = \$([0-9A-Fa-f]+)", cfg):
+        p = f"{a.prefix}.{name.lower()}"
+        if os.path.exists(p) and os.path.getsize(p):
+            b = open(p, "rb").read()
+            out.append([int(start, 16), b.hex()]); total += len(b)
+    path = os.path.join(DIST, f"coop-{a.variant}.json")
+    json.dump(out, open(path, "w"))
+    print(f"dist/coop-{a.variant}.json: {len(out)} sites, {total} bytes")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("verify", help="check your .fds is the expected disk"); p.add_argument("disk")
+    for name, h in (("movie", "write the full .fm2 input movie"), ("inputs", "print the button sequence")):
+        p = sub.add_parser(name, help=h)
+        p.add_argument("-v", "--variant", default="dual", choices=["dual", "flicker"])
+        p.add_argument("--setup", help="threecreepio's initial_setup.fm2 (default: submodule, else download)")
+        if name == "movie":
+            p.add_argument("-o", "--output")
+        else:
+            p.add_argument("--all", action="store_true", help="the whole movie, not just our part")
+            p.add_argument("--csv", action="store_true")
+    sub.add_parser("lua", help="regenerate lua/*.lua from dist/")
+    p = sub.add_parser("pack", help="dist/coop-<variant>.json from ld65 output"); p.add_argument("variant"); p.add_argument("prefix")
+    a = ap.parse_args()
+    return {"verify": cmd_verify, "movie": cmd_movie, "inputs": cmd_inputs, "lua": cmd_lua, "pack": cmd_pack}[a.cmd](a) or 0
+
+if __name__ == "__main__":
+    sys.exit(main())
