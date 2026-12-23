@@ -200,15 +200,31 @@ def lua_install(variant, patch):
 local patch = {{
 {rows}
 }}
+-- Luigi uses the green enemies' palette, which now holds his colours in another order. Redraw the tiles of the
+-- three enemies that use only that palette (colour 1 becomes 3, 2 becomes 1, 3 becomes 2) so they look as before.
+-- The second stage does the same on the ACE route. Once per disk load: a second pass would undo it.
+local P = emu.memType.nesPpuMemory or emu.memType.ppu
+local TILES = {{0xE5, 0xE6, 0xEB, 0xEC, 0xED, 0xEE,  0xB8, 0xB9, 0xBA, 0xBB, 0xBC, 0xBD,
+               0x7C, 0x7D, 0xD1, 0x8C, 0xD3, 0xD2, 0x89, 0x88, 0x8B, 0x8A, 0xD5, 0xD4, 0xE3, 0xE2}}
+local function retile()
+  if not P then emu.log("mario2p: no access to tile memory here; Piranha Plants, Lakitu and Hammer Brothers keep Luigi's colours") return end
+  for _, t in ipairs(TILES) do
+    local a, p0, p1 = t * 16, {{}}, {{}}
+    for i = 0, 7 do p0[i] = emu.read(a + i, P); p1[i] = emu.read(a + 8 + i, P) end
+    for i = 0, 7 do emu.write(a + i, p0[i] ~ p1[i], P); emu.write(a + 8 + i, p0[i], P) end
+  end
+end
 local done = false
 emu.addEventCallback(function()
   if done then return end
   -- the game is loaded ($9C9D is the byte the ACE trigger changes) and the title is idle
   if emu.read(0x9C9D, M) == 0xA5 and emu.read(0x0770, M) == 0 and emu.read(0x0772, M) == 3 then
+    local fresh = emu.read(0x6CE6, M) ~= 0x30      -- Luigi's colours not yet in the palette table: first install since the disk was loaded
     for _, p in ipairs(patch) do
       local bytes = hexbytes(p[2])
       for i = 1, #bytes do emu.write(p[1] + i - 1, bytes[i], M) end
     end
+    if fresh then retile() end
     done = true
     emu.displayMessage("mario2p", "Luigi is in: press Start")
     emu.log("mario2p: co-op patch installed ({len(patch)} sites)")

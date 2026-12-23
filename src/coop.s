@@ -405,6 +405,23 @@ SavePrevA:
 .segment "P_FBALL"
         .byte ProcFireballs - ($9631 + 2)
 
+; Luigi's colours. Luigi is drawn with sprite palette 1, the palette of the green enemies. Each area type loads
+; that palette from one of four tables. Its three colours are replaced by Luigi's own from the original game
+; ($30 white, $27 skin, $19 green; see PlayerColors), so he looks the same in every area. Green Koopas,
+; Piranha Plants, Hammer Brothers and Lakitu take the same three colours. BowserPaletteData is left alone:
+; Bowser stays green, and Luigi shows Bowser's colours while Bowser is on screen.
+.macro LUIGICOLORS
+        .byte $30, $27, $19
+.endmacro
+.segment "P_PALW"               ; WaterPaletteData, sprite palette 1
+        LUIGICOLORS
+.segment "P_PALG"               ; GroundPaletteData, sprite palette 1
+        LUIGICOLORS
+.segment "P_PALU"               ; UndergroundPaletteData, sprite palette 1
+        LUIGICOLORS
+.segment "P_PALC"               ; CastlePaletteData, sprite palette 1
+        LUIGICOLORS
+
 ; PlayerAttr selects sprite palette 1 for Luigi (Live = 1).
 .segment "OLDSPR"
 PlayerAttr:

@@ -29,6 +29,22 @@ Special engine states (`GameEngineSubroutine`):
 The camera can't scroll while the other player is within 24 px of the left edge. During the
 flagpole slide it catches up instead (`ScrollCheck`). Luigi uses sprite palette 1 (`PlayerAttr`).
 
+### Luigi's colours
+
+The game has one palette for the player, and Mario has it. Luigi is drawn with sprite palette 1,
+the green enemies' palette. The four area palette tables are patched so that palette holds
+Luigi's colours from the original game (`$30` white, `$27` skin, `$19` green), and he looks the
+same in every area type.
+
+Those are the green enemies' three colours in a different order, so:
+- Piranha Plants, Lakitu and Hammer Brothers have their tiles redrawn to match (colour 1 becomes
+  3, 2 becomes 1, 3 becomes 2). The Disk System keeps tiles in RAM. The second stage does this on
+  the ACE route and the Lua installer does it in an emulator.
+- Green Koopas share tiles with red Koopas, so they are not redrawn: they have white shells and
+  green skin.
+- Bowser sets his own palette when he appears. It is left alone, so Luigi shows Bowser's colours
+  while Bowser is on screen.
+
 ### Sprites
 
 In `flicker`, the second player is drawn on alternate frames. In `dual`, sprite slots `$28-$47`
