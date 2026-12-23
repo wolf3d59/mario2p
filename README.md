@@ -4,7 +4,7 @@ Mario and Luigi on screen at the same time, in the original *Super Mario Brother
 release. Each player has a controller and their own size and fire power. Neither can scroll the
 other off the screen, and if either dies, both lose the life.
 
-The patch is 999 bytes of 6502 code and data at 33 places in the game's RAM. It can go in two
+The patch is 1,004 bytes of 6502 code and data at 36 places in the game's RAM. It can go in two
 ways:
 
 - **With arbitrary code execution (ACE), using only controller input.** This builds on

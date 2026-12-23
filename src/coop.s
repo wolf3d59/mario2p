@@ -407,8 +407,8 @@ SavePrevA:
 
 ; Luigi's colours. Luigi is drawn with sprite palette 1, the palette of the green enemies. Each area type loads
 ; that palette from one of four tables. Its three colours are replaced by Luigi's own from the original game
-; ($30 white, $27 skin, $19 green; see PlayerColors), so he looks the same in every area. Green Koopas,
-; Piranha Plants, Hammer Brothers and Lakitu take the same three colours. BowserPaletteData is left alone:
+; ($30 white, $27 skin, $19 green; see PlayerColors), so he looks the same in every area. The enemies that
+; used this palette are handled below and in the second stage. BowserPaletteData is left alone:
 ; Bowser stays green, and Luigi shows Bowser's colours while Bowser is on screen.
 .macro LUIGICOLORS
         .byte $30, $27, $19
@@ -421,6 +421,16 @@ SavePrevA:
         LUIGICOLORS
 .segment "P_PALC"               ; CastlePaletteData, sprite palette 1
         LUIGICOLORS
+
+; Koopas and Cheep-Cheeps use the same tiles for their green (or grey) and red kinds, so their tiles cannot be
+; redrawn for Luigi's palette. In EnemyAttributeData the green Koopa, both green Paratroopas and the grey
+; Cheep-Cheep are given sprite palette 2 instead: they are drawn exactly like the red kinds. Only the colour changes.
+.segment "P_ATRK"               ; EnemyAttributeData+$00: green Koopa
+        .byte $02
+.segment "P_ATRC"               ; EnemyAttributeData+$0A: grey Cheep-Cheep
+        .byte $02
+.segment "P_ATRP"               ; EnemyAttributeData+$0E..$10: green Paratroopa (jumping), red Paratroopa, green Paratroopa (flying)
+        .byte $02, $02, $02
 
 ; PlayerAttr selects sprite palette 1 for Luigi (Live = 1).
 .segment "OLDSPR"

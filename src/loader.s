@@ -56,7 +56,7 @@ record:
 
 done:
   ; Luigi is drawn with the green enemies' palette, now holding his own colours in a different order
-  ; (white, skin, green). Three enemies that use only that palette are redrawn to match: in each of
+  ; (white, skin, green). The objects that use only that palette are redrawn to match: in each of
   ; their tiles colour 1 becomes 3, 2 becomes 1 and 3 becomes 2, so they look as they did before.
   ; The Disk System keeps the tiles in RAM, and the display is off, so they can be rewritten here.
   ; With bit planes p0 and p1, the new planes are p0 XOR p1 and p0.
@@ -137,4 +137,5 @@ tiles:               ; tiles used only by enemies drawn with sprite palette 1
   .byte $e5, $e6, $eb, $ec, $ed, $ee                                               ; Piranha Plant
   .byte $b8, $b9, $ba, $bb, $bc, $bd                                               ; Lakitu
   .byte $7c, $7d, $d1, $8c, $d3, $d2, $89, $88, $8b, $8a, $d5, $d4, $e3, $e2       ; Hammer Brother
+  .byte $d6, $d9                                                                   ; Fire Flower
 NTILES = * - tiles

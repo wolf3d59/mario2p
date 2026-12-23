@@ -37,11 +37,12 @@ Luigi's colours from the original game (`$30` white, `$27` skin, `$19` green), a
 same in every area type.
 
 Those are the green enemies' three colours in a different order, so:
-- Piranha Plants, Lakitu and Hammer Brothers have their tiles redrawn to match (colour 1 becomes
+- Piranha Plants, Lakitu, Hammer Brothers and Fire Flowers have their tiles redrawn to match (colour 1 becomes
   3, 2 becomes 1, 3 becomes 2). The Disk System keeps tiles in RAM. The second stage does this on
   the ACE route and the Lua installer does it in an emulator.
-- Green Koopas share tiles with red Koopas, so they are not redrawn: they have white shells and
-  green skin.
+- Green Koopas, green Paratroopas and grey Cheep-Cheeps share tiles with their red kinds, so they
+  can't be redrawn. They are given the red palette instead (`EnemyAttributeData`) and look like
+  the red kinds. Fire Flowers are redrawn like the Piranha Plant.
 - Bowser sets his own palette when he appears. It is left alone, so Luigi shows Bowser's colours
   while Bowser is on screen.
 
