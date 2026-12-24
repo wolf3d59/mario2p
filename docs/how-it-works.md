@@ -29,6 +29,20 @@ Special engine states (`GameEngineSubroutine`):
 The camera can't scroll while the other player is within 24 px of the left edge. During the
 flagpole slide it catches up instead (`ScrollCheck`). Luigi uses sprite palette 1 (`PlayerAttr`).
 
+### Status bar on long frames
+
+Two passes of player code sometimes take longer than one frame. NMI is off while the game logic
+runs, so the next picture used to start with the playfield's scroll still set and the status bar
+was drawn shifted for that frame. The FDS timer now runs in repeat mode and gives a second
+interrupt 91 cycles into the vertical blank. If the logic is still running then, it resets the
+scroll for the status bar; the timer then gives the split again. Its handler sits where the last
+two lines of the ending were ("PUSH BUTTON B" / "TO SELECT A WORLD"): they are no longer shown,
+and world select itself still works. One long frame is covered, not two in a row.
+
+Enemies drawn from Bowser's tiles: with two passes the game can queue a background column and
+its attribute bytes in the same frame. Together they run past `VRAM_Buffer2` into
+`BowserGfxFlag`. Each pass now starts with the flag clear.
+
 ### Luigi's colours
 
 The game has one palette for the player, and Mario has it. Luigi is drawn with sprite palette 1,

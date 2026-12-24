@@ -463,24 +463,36 @@ DrawOther:
 ; Write the 16-bit reload value at $4020-$4021. Bit 1 of $4022
 ; starts the timer. Read $4030 to acknowledge the interrupt.
 FDS_TIMER   = $4020
-; number of CPU cycles from the start of the NMI to the bottom of the status bar
-SPLIT_TIME  = $16C0
+; The timer runs in repeat mode and can interrupt twice a frame: at the bottom of the status bar (the
+; split), and 91 cycles into the next vertical blank. Normally the NMI routine restarts the timer before
+; the second one. When the game logic overruns the frame, NMI is off and the second one does come: it
+; resets the scroll for the status bar, which would otherwise be drawn shifted, with the playfield's
+; scroll still set. The timer then gives the split again, 46 cycles later than usual (still in the blank
+; line under the status bar). This covers one overrun frame; a second in a row is not handled.
+; T_SPLIT: from the restart, or the blank interrupt, to the split. T_BLANK: from the split to the blank.
+; Both share the low byte $C0, so the handlers write only the high byte.
+T_SPLIT     = $16C0
+T_BLANK     = $5DC0
+.assert <T_SPLIT = $C0 && <T_BLANK = $C0, error, "the timer intervals share the low byte $C0"
 
 ; The NMI segment occupies $6087-$6186 inclusive, including P4Tab.
 ; Start the FDS timer before doing the standard frame updates.
 ; The IRQ changes the scroll below the status bar, saving about
 ; 1,600 cycles of polling for sprite 0 on a busy frame.
 .segment "NMI"
-Nmi:    cli                     ; allow the timer IRQ during the NMI routine
-        lda #<SPLIT_TIME        ; low byte, $C0
+Nmi:    lda #<T_SPLIT           ; low byte, $C0
         ; BIOS: the value $C0 here routes IRQs to the game's vector at $DFFE
         sta $0101
         sta FDS_TIMER           ; timer reload, low byte
-        lda #>SPLIT_TIME
+        lda #>T_SPLIT
         sta FDS_TIMER+1         ; timer reload, high byte
         lda Sprite0HitDetectFlag ; 1 if this screen has a status bar
-        asl
-        sta FDS_TIMER+2         ; 2 starts the timer; 0 leaves it stopped
+        jsr Arm                 ; start the timer, or leave it stopped
+        ; Allow the timer IRQ during the NMI routine, now that the timer is set for this frame.
+        ; A blank interrupt still pending from the last count is taken after the next instruction,
+        ; before WaitSplit's operand is set, so it cannot leave that operand wrong.
+        cli
+        lda Sprite0HitDetectFlag
         ; Record a pending split only when the timer is armed.
         sta WaitSplit+1
         ; Snapshot the scroll before game logic updates it. The IRQ must use
@@ -577,24 +589,50 @@ WaitSplit:
         ; The IRQ clears this operand once the playfield scroll is set.
         lda #$00
         bne WaitSplit           ; wait for the IRQ
-        ; Read PPU_STATUS to clear vblank before re-enabling NMI.
-        ; This avoids a late interrupt if the frame ran long.
-        lda PPU_STATUS
+        ; No read of PPU_STATUS here. If the logic ended in the first 91 cycles of the blank, NMI
+        ; starts late, after the RTI. Later than that, the blank interrupt has read PPU_STATUS and
+        ; WaitSplit has waited for the split, so no NMI starts and the nametable bit below is right.
         lda SplitC+1
         ora #%10000000          ; enable NMI again
+        sta SplitC+1            ; a split that comes after this point must leave NMI on
         sta PPU_CTRL_REG1
         rti
 
 .segment "STK"
+; A = Sprite0HitDetectFlag. 3 starts the timer in repeat mode; 0 leaves it stopped.
+Arm:    asl
+        ora Sprite0HitDetectFlag
+        ldx #>T_BLANK
+        sta FDS_TIMER+2         ; the counter loads T_SPLIT
+        stx FDS_TIMER+1         ; and after the split it reloads with T_BLANK
+        rts
+
+; These bytes replace "PUSH BUTTON B" / "TO SELECT A WORLD", the last two lines of the ending.
+; World select still works; the two lines are no longer shown (see P_WSMSG).
+.segment "WSMSG"
 Irq:    pha
         lda $4030               ; acknowledge the timer IRQ
+        bit PPU_STATUS          ; bit 7: in vertical blank
+        bmi @blank
         jsr Split               ; apply the scroll for the playfield
+        ; Mark the split complete by clearing WaitSplit's operand (1 -> 0).
+        lsr WaitSplit+1
+        lda #>T_SPLIT           ; the interval after the blank interrupt
+        sta FDS_TIMER+1
+        bne @out
+@blank: lda #%00010000          ; the game logic is still running and NMI is off:
+        sta PPU_CTRL_REG1       ; nametable 0 and no scroll for the status bar
         lda #$00
-        ; Mark the split complete by patching WaitSplit's operand.
-        sta WaitSplit+1
-        pla
+        sta PPU_SCROLL_REG      ; (the latch is reset by the next read of PPU_STATUS)
+        inc WaitSplit+1         ; the NMI routine must not end before this frame's split
+@out:   pla
         rti
-.segment "NMI"                  ; Uses the spare bytes after the NMI routine.
+; The address table's low bytes for the two messages: both now point at the $00 that ends the
+; message before them, so nothing is written to the screen.
+.segment "P_WSMSG"
+        .byte $E3, $E3
+; FlagBalls_Residual is an area object routine that no level uses (10 bytes).
+.segment "FLAGB"
 ; low address bytes of the page-4 variables, in shadow order
 P4Tab:  .byte <SprObject_X_MoveForce, <Player_YMF_Dummy, <Player_Y_MoveForce
         .byte <MaximumLeftSpeed, <MaximumRightSpeed, <Player_CollisionBits
