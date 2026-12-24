@@ -18,6 +18,15 @@
 
 .include "smb_fds.inc"
 
+; -D MODE=0 (hard): losing a life costs both brothers the level, as in the first release.
+; -D MODE=1 (medium): the brother who dies sits out. The other plays on alone and both are back when the
+;   level is cleared (or when the one left dies too, which costs the life).
+; -D MODE=2 (easy): the same, and the brother who sat out is also back after any pipe, vine or other
+;   sequence the game plays by itself.
+; MODE 1 and 2 use the room of the title screen's world select (B, after the game has been beaten).
+.ifndef MODE
+MODE = 0
+.endif
 .ifndef DUALDRAW
 DUALDRAW = 0
 .endif
@@ -123,6 +132,16 @@ TwoPass:
         jsr Pass1               ; pass 1: the player code runs for the live player
         lda GameEngineSubroutine ; the player's current action state
         cmp #$08
+.if MODE
+        bcc @rev                ; below 8: a scripted sequence
+        bne @other              ; 9/A/B/C
+        lda Dead                ; state 8: normal play
+        beq @swap               ; both brothers are in
+        jmp Solo                ; one sits out: no second pass
+@rev:   jmp Revive
+@other:
+        ; B (a brother dies) is treated like 9/A/C: only he moves. The other waits and cannot be hurt.
+.else
         bcs :+                  ; 8 or above: not a scripted sequence
         ; V=1: copy live vars to shadow copy, except size/status
         bit @rts
@@ -131,6 +150,7 @@ TwoPass:
 :       beq @swap               ; state 8: normal play
         cmp #$0B
         beq @swap               ; B: both players lose the level and a life
+.endif
         ; 9/A/C (grow/shrink/fire flower): only affects the player who touched the
         ; item. The shadow character will wait. Everything else in the level is
         ; frozen.
@@ -679,6 +699,7 @@ GameMenu:
         beq @start
         cmp #A_Button+Start_Button
         beq @start
+.if MODE = 0
         ; world select is available once the game has been beaten
         ldx WorldSelectEnableFlag
         beq @null
@@ -702,6 +723,7 @@ GameMenu:
         ldy WorldNumber
         iny
         sty VRAM_Buffer1+3
+.endif
 @null:  lda #$00
         ; clear pad 1 so the title screen ignores other input
         sta SavedJoypad1Bits
@@ -730,6 +752,43 @@ SetWorld:
         ldx #$00
         stx AreaNumber
         rts
+.if MODE
+; ---- One brother sits out (MODE 1 and 2) ----------------------------------------------------------
+; Dead = 1 while one brother sits out. The other is the live player and TwoPass runs no second pass:
+; each frame the shadow becomes a copy of him (Solo), as in the game's own sequences, so the screen
+; scrolls for one player. When the two are back, the one who sat out appears where his brother stands.
+; A scripted sequence (state below 8). A = the state.
+Revive:
+.if MODE = 1
+        cmp #$05                ; medium: only the walk to the castle after the flagpole
+        bne Solo
+.endif
+        lsr Dead                ; both are in again
+Solo:   bit SwapPads_rts        ; V=1: copy the live player to the shadow, except size and status
+        jmp Clone
+
+; PlayerHole jumps here in place of "lda #$06 / sta GameEngineSubroutine" (lose a life): the live
+; player has gone off the bottom of the screen, into a pit or at the end of the death jump, and the
+; death tune has ended.
+Died:   lsr Dead                ; (both are in again after a lost life)
+        bcs @both               ; he was the last one: lose the life, and both start again
+        inc Dead                ; he sits out
+        jsr Exchange            ; his brother's variables come in
+        jsr OtherLive           ; and his brother is the live player from here on
+        lda #$00
+        sta ScrollLock          ; PlayerHole locked the scroll
+        sta DeathMusicLoaded
+        lda #$08
+        sta GameEngineSubroutine ; normal play (it was B after the death jump)
+        jmp GetAreaMusic        ; the level's tune again
+@both:  lda #$06
+        sta GameEngineSubroutine
+        rts
+.segment "P_HOLE"               ; PlayerHole: "lda #$06 / sta GameEngineSubroutine"
+        jmp Died
+Dead:   .byte 0                 ; the spare fourth byte, just before ExitCtrl's RTS
+.endif
+
 ; DrawMushroomIcon: there is no 1P/2P selection, so no cursor is drawn
 .segment "P_MUSH"
         .word SwapPads_rts
@@ -835,6 +894,9 @@ PartnerBack:
 .if DUALDRAW
 .segment "TITLE"
 VictoryDraw:
+.if MODE = 1
+        lsr Dead                ; the castle is cleared: both are in again
+.endif
         jsr PlayerGfxHandler    ; draw the live player
         lda Player_Rel_XPos
         ; shift the relative X position for the second drawing

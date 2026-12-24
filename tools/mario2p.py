@@ -190,12 +190,14 @@ local function hexbytes(s)
 end
 """
 
-def lua_install(variant, patch):
+def lua_install(variant, patch, rule=None):
     rows = "\n".join(f'  {{0x{a:04X}, "{h}"}},' for a, h in patch)
+    rule = f"-- {rule}\n" if rule else ""
     return f"""-- mario2p: Super Mario Brothers (Japan), FDS: 2-player co-op ("{variant}" build), no ACE needed.
--- Mesen 0.9.x or Mesen 2: open the disk, then Debug > Script Window > open this file > Run.
+{rule}-- Mesen 0.9.x or Mesen 2: open the disk, then Debug > Script Window > open this file > Run.
 -- The patch is written once the title screen is up, then press Start. Pad 1 is Mario, pad 2 is Luigi.
--- It stays in RAM until power-off or reloading the disk.
+-- It stays in RAM until power-off or reloading the disk. To change to another build or difficulty,
+-- reload the disk first (Power Cycle), then run the other script.
 {LUA_HEAD}
 local patch = {{
 {rows}
@@ -302,12 +304,22 @@ emu.addEventCallback(function()
 end, emu.eventType.inputPolled)
 """
 
+RULES = {"hard": "Hard: when either brother loses a life, both start the level again.",
+         "medium": "Medium: a brother who dies sits out, and the other plays on alone. Both are back when the level is\n"
+                   "-- cleared. If the one left dies too, the life is lost and both start again.",
+         "easy": "Easy: a brother who dies sits out, and the other plays on alone. Both are back after the next pipe,\n"
+                 "-- vine, flagpole or castle. If the one left dies too, the life is lost and both start again."}
+
 def cmd_lua(a):
+    out = []
     for v in ("dual", "flicker"):
-        for name, text in ((f"coop-install-{v}.lua", lua_install(v, load_patch(v))),
-                           (f"mesen-ace-standin-{v}.lua", lua_standin(v))):
-            open(os.path.join(LUA, name), "w", encoding="utf-8", newline="\n").write(text)
-            print("wrote lua/" + name)
+        out += [(f"coop-install-{v}.lua", lua_install(v, load_patch(v))), (f"mesen-ace-standin-{v}.lua", lua_standin(v))]
+    # the three difficulties: hard is the dual build under another name
+    for name, v in (("hard", "dual"), ("medium", "medium"), ("easy", "easy")):
+        out.append((f"coop-install-{name}.lua", lua_install(name, load_patch(v), RULES[name])))
+    for name, text in out:
+        open(os.path.join(LUA, name), "w", encoding="utf-8", newline="\n").write(text)
+        print("wrote lua/" + name)
 
 
 # ---------------------------------------------------------------- pack (build scripts)

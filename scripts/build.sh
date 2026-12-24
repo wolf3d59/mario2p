@@ -14,10 +14,11 @@ if [ -n "$CC65" ]; then AS=$CC65/ca65; LD=$CC65/ld65; fi
 mkdir -p build out
 if [ -n "$AS" ] && [ -n "$LD" ]; then
   echo "== assembling with $AS"
-  for V in dual flicker; do
-    D=0; [ "$V" = dual ] && D=1
+  # dual = hard (the default). medium and easy are the same build with another rule for a lost life.
+  for V in dual flicker medium easy; do
+    D=1; M=0; [ "$V" = flicker ] && D=0; [ "$V" = medium ] && M=1; [ "$V" = easy ] && M=2
     rm -f build/$V.*
-    "$AS" -D DUALDRAW=$D -I src src/coop.s -o build/$V.o
+    "$AS" -D DUALDRAW=$D -D MODE=$M -I src src/coop.s -o build/$V.o
     "$LD" -C src/coop.cfg build/$V.o -o build/$V -m build/$V.map
     "$PY" tools/mario2p.py pack $V build/$V
   done

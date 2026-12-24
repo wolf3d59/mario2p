@@ -29,6 +29,18 @@ Special engine states (`GameEngineSubroutine`):
 The camera can't scroll while the other player is within 24 px of the left edge. During the
 flagpole slide it catches up instead (`ScrollCheck`). Luigi uses sprite palette 1 (`PlayerAttr`).
 
+### Difficulty (MODE)
+
+`-D MODE=1` (medium) and `-D MODE=2` (easy) change what a lost life costs. `PlayerHole` ends every
+death: a fall, or the death jump, takes the player off the bottom of the screen, and when the tune
+has ended it sets `GameEngineSubroutine` to 6. That store now jumps to `Died`. If the other brother
+is still in, `Died` sets `Dead`, brings his variables in (`Exchange`, `OtherLive`) and returns to
+normal play. While `Dead` is set, `TwoPass` runs no second pass and copies the live player to the
+shadow each frame, as the game's own sequences do. During the death jump (state `$0B`) only the
+dying brother moves; the other waits. `Dead` is cleared by a scripted sequence (easy: any state
+below 8; medium: state 5, the walk to the castle, and the end of a castle), and when the last
+brother dies, which loses the life as before.
+
 ### Status bar on long frames
 
 Two passes of player code sometimes take longer than one frame. NMI is off while the game logic

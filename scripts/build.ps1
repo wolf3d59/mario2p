@@ -24,10 +24,12 @@ elseif (Get-Command ca65 -ErrorAction SilentlyContinue) { $as = "ca65"; $ld = "l
 New-Item -ItemType Directory -Force build, out | Out-Null
 if ($as) {
   Write-Host "== assembling with $as"
-  foreach ($v in @("dual", "flicker")) {
-    $d = if ($v -eq "dual") { 1 } else { 0 }
+  # dual = hard (the default). medium and easy are the same build with another rule for a lost life.
+  foreach ($v in @("dual", "flicker", "medium", "easy")) {
+    $d = if ($v -eq "flicker") { 0 } else { 1 }
+    $m = if ($v -eq "medium") { 1 } elseif ($v -eq "easy") { 2 } else { 0 }
     Remove-Item "build\$v.*" -ErrorAction SilentlyContinue
-    & $as -D "DUALDRAW=$d" -I src src\coop.s -o "build\$v.o"; if ($LASTEXITCODE) { throw "ca65 failed" }
+    & $as -D "DUALDRAW=$d" -D "MODE=$m" -I src src\coop.s -o "build\$v.o"; if ($LASTEXITCODE) { throw "ca65 failed" }
     & $ld -C src\coop.cfg "build\$v.o" -o "build\$v" -m "build\$v.map"; if ($LASTEXITCODE) { throw "ld65 failed" }
     Py tools\mario2p.py pack $v "build\$v"
   }

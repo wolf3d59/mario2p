@@ -23,6 +23,19 @@ and the FDS BIOS.
 1. Install [Mesen](https://www.mesen.ca/) (2.x, or 0.9.9). Set the FDS BIOS and open your `.fds`.
 2. Give Player 1 and Player 2 a controller each in the input settings.
 3. Open `lua/coop-install-dual.lua`: Debug → Script Window → Open → Run.
+
+### Difficulty
+
+Three scripts differ only in what a lost life costs. Use one per session; to change, reload the disk first.
+
+| script | when a brother dies |
+|---|---|
+| `lua/coop-install-hard.lua` | both start the level again (the same patch as `coop-install-dual.lua`, and the one the ACE route delivers) |
+| `lua/coop-install-medium.lua` | he sits out and the other plays on alone; both are back when the level is cleared |
+| `lua/coop-install-easy.lua` | the same, and he is also back after the next pipe or vine |
+
+In medium and easy, the life is lost only when the brother left alone dies too. These two builds
+have no world select on the title screen (B, after the game has been beaten): its room holds the new code.
 4. When "Luigi is in" shows on the title, press Start. Pad 1 is Mario and pad 2 is Luigi.
 
 More, including the ACE route in Mesen: [docs/mesen.md](docs/mesen.md).
