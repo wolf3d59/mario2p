@@ -151,7 +151,7 @@ TwoPass:
         jsr OtherLive           ; toggle Live and swap the controller bytes
         ; pass 2: the player code runs for the other player and returns into
         ; GameCoreRoutine
-        jmp GameRoutines
+        jmp RunPass
 ; the address of an RTS opcode ($60). Bit 6 is set, so BIT on it sets V.
 @rts = SwapPads_rts
 
@@ -293,7 +293,7 @@ ScrollNormal:
 ; CurrentPlayer is always considered to be Mario.
 .segment "LUIGIMSG"
 ; ObjectOffset is left modified; no code reads it before setting it
-Pass1:  jsr GameRoutines
+Pass1:  jsr RunPass
         ; iterate through enemy slots 4 down to 0 then continue the second half of
         ; this routine in the PlatLoop location explained below.
         ldx #$04
@@ -772,6 +772,17 @@ BbcEnd: and #%00001111          ; $04 = position within the tile
         dex
         bpl :-
         nop                     ; pads the patch to the size of the original code
+; These eight bytes replace the unused two-player GAME OVER name.
+.segment "TWOGO"
+; Each pass starts with BowserGfxFlag clear. With two passes in a frame the game can queue a background
+; column and its attribute bytes in the same frame. Together they run past the end of VRAM_Buffer2 into
+; Bowser's variables, and a nonzero BowserGfxFlag makes EnemyGfxHandler draw every enemy from Bowser's
+; tiles. Bowser's own code sets and clears the flag inside one pass, so clearing it here costs him nothing.
+RunPass:
+        lda #$00
+        sta BowserGfxFlag
+        jmp GameRoutines
+
 .segment "TITLE"
 PartnerBack:
         lda SHADOW+IZP+5        ; the shadow player's Player_PageLoc

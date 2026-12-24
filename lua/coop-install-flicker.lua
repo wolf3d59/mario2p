@@ -12,15 +12,16 @@ local function hexbytes(s)
 end
 
 local patch = {
-  {0x0160, "01000000a205bd5901f003de5901cad0f5206e6da50ec908b0062ca7014cd062f005c90bf00160209e6720cf622093014c5290ad630149018d6301adfc06acfd068cfc068dfd0660ad410138ed1c07c918a9019003ad23076048ad3040204963a9008d72616840"},
+  {0x0160, "01000000a205bd5901f003de5901cad0f5206e6da50ec908b0062ca7014cd062f005c90bf00160209e6720cf622093014cb167ad630149018d6301adfc06acfd068cfc068dfd0660ad410138ed1c07c918a9019003ad23076048ad3040204963a9008d72616840"},
   {0x728E, "a50e38e904c90290034ca801a586ed1c07c9709008a9038dff06a90060ad2307602026bce6cee6ce60"},
   {0x728C, "3860"},
-  {0x6D6E, "205290a2044c666820b3d12056d12078c24c4abb"},
+  {0x6D6E, "20b167a2044c666820b3d12056d12078c24c4abb"},
   {0xB61C, "202962"},
   {0x70C9, "b9"},
   {0x6866, "8608b50ff016b516c9249010c92bb00c20766d8adda203d00320af72ca10e160"},
   {0x6865, "60"},
   {0x679E, "060da50a0a660d60"},
+  {0x67B1, "a9008d6a034c5290"},
   {0xB85A, "18"},
   {0xB7CB, "38"},
   {0x9632, "39"},
@@ -72,6 +73,6 @@ emu.addEventCallback(function()
     if fresh then retile() end
     done = true
     emu.displayMessage("mario2p", "Luigi is in: press Start")
-    emu.log("mario2p: co-op patch installed (32 sites)")
+    emu.log("mario2p: co-op patch installed (33 sites)")
   end
 end, emu.eventType.endFrame)
