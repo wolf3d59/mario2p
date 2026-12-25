@@ -34,6 +34,10 @@ handhelds and on flash carts.
 python3 tools/mario2p.py nes "Super Mario Bros. (World).nes" -v hard -o mario2p-hard.nes
 ```
 
+The same thing in a browser, with nothing to install: open `web/index.html` (also at
+https://fireflyk64.github.io/makingmario2p/nes/), choose your ROM and download the patched ROM or an
+IPS patch. The ROM is read in the browser and not uploaded.
+
 `-v` is `hard`, `medium` or `easy` (see Difficulty). `--ips out.ips` also writes an IPS patch from
 your ROM to the patched one. The tool checks the ROM's program by SHA-1 and refuses anything else.
 

@@ -47,6 +47,7 @@ if ($as) {
 }
 Write-Host "== Lua scripts"
 Py tools\mario2p.py lua
+Py tools\mario2p.py web
 Write-Host "== input movies"
 foreach ($v in @("dual", "flicker")) { Py tools\mario2p.py movie -v $v -o "out\mario2p-$v.fm2" }
 & $py @pyArgs tools\mario2p.py inputs -v dual | Out-File -Encoding utf8 out\mario2p-dual-inputs.txt

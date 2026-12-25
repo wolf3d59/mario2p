@@ -367,6 +367,102 @@ def cmd_nes(a):
     if a.ips:
         open(a.ips, "wb").write(ips(rom, new)); print(f"wrote {a.ips}")
 
+WEB_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mario2p: co-op patcher for Super Mario Bros. (NES cartridge)</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fbfaf7; --text: #1d1f22; --muted: #5b6370; --rule: #e4e1da; --card: #f2f0ea; --link: #2e6b1f; --ok: #2e6b1f; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #131518; --text: #e6e8ec; --muted: #9aa3ad; --rule: #2a2e35; --card: #1b1e23; --link: #9fd66e; --ok: #9fd66e; --bad: #ff8a80; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
+  p { margin: 12px 0; } .muted { color: var(--muted); font-size: 0.93rem; }
+  a { color: var(--link); }
+  .card { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; margin: 20px 0; }
+  .card h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  label.opt { display: block; padding: 6px 0; cursor: pointer; }
+  label.opt b { font-weight: 600; }
+  input[type=file] { font: inherit; max-width: 100%; }
+  button { font: inherit; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--rule); background: var(--bg); color: var(--text); cursor: pointer; margin: 4px 8px 4px 0; }
+  button.primary { background: var(--link); color: var(--bg); border-color: var(--link); font-weight: 600; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  #status { min-height: 1.5em; font-weight: 600; } #status.ok { color: var(--ok); } #status.bad { color: var(--bad); }
+  code { font-size: 0.92em; }
+</style>
+</head>
+<body>
+<main>
+<h1>Two-player co-op for Super Mario Bros. (NES cartridge)</h1>
+<p>This page patches your own copy of <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i> so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi.</p>
+<p class="muted">Your ROM is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</p>
+
+<div class="card">
+<h2>1. Choose your ROM</h2>
+<input type="file" id="rom" accept=".nes">
+<p id="status" role="status"></p>
+</div>
+
+<div class="card">
+<h2>2. Choose a difficulty</h2>
+<label class="opt"><input type="radio" name="mode" value="hard" checked> <b>Hard</b>: when either brother loses a life, both start the level again.</label>
+<label class="opt"><input type="radio" name="mode" value="medium"> <b>Medium</b>: a brother who dies sits out and the other plays on alone. Both are back when the level is cleared.</label>
+<label class="opt"><input type="radio" name="mode" value="easy"> <b>Easy</b>: the same, and he is also back after the next pipe or vine.</label>
+<p class="muted">In medium and easy the life is lost only when the brother left alone dies too.</p>
+</div>
+
+<div class="card">
+<h2>3. Download</h2>
+<button class="primary" id="dl-rom" disabled>Patched ROM (.nes)</button>
+<button id="dl-ips" disabled>IPS patch (.ips)</button>
+<p class="muted">The patched ROM runs as it is. The IPS patch turns the same original ROM into it, for emulators and handhelds that apply patches themselves: give it the same file name as the ROM, with <code>.ips</code> in place of <code>.nes</code>.</p>
+<p class="muted">The patched ROM is mapper 3 (CNROM) with a second graphics bank, in place of mapper 0. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
+</div>
+</main>
+<script>
+const PRG_SHA1 = "@@SHA@@";
+const PATCHES = @@PATCHES@@;
+@@JS@@
+(function () {
+  const $ = id => document.getElementById(id), status = $("status");
+  let rom = null, name = "smb";
+  function say(text, cls) { status.textContent = text; status.className = cls || ""; }
+  function ready(ok) { $("dl-rom").disabled = !ok; $("dl-ips").disabled = !ok; }
+  $("rom").addEventListener("change", async e => {
+    rom = null; ready(false);
+    const f = e.target.files[0]; if (!f) { say(""); return; }
+    try {
+      const data = new Uint8Array(await f.arrayBuffer());
+      let sha = "";
+      if (data.length >= 16 + 0x8000) sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", data.subarray(16, 16 + 0x8000)))).map(b => b.toString(16).padStart(2, "0")).join("");
+      const why = checkRom(data, sha, PRG_SHA1);
+      if (why) { say(why, "bad"); return; }
+      rom = data; name = f.name.replace(/[.]nes$/i, ""); say("This is the right ROM.", "ok"); ready(true);
+    } catch (err) { say("Could not read the file: " + err.message, "bad"); }
+  });
+  function save(bytes, fileName) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  function build() { const mode = document.querySelector("input[name=mode]:checked").value; return [mode, patchRom(rom, PATCHES[mode])]; }
+  $("dl-rom").addEventListener("click", () => { const [mode, out] = build(); save(out, name + " (co-op " + mode + ").nes"); });
+  $("dl-ips").addEventListener("click", () => { const [mode, out] = build(); save(makeIps(rom, out), name + " (co-op " + mode + ").ips"); });
+})();
+</script>
+</body>
+</html>
+"""
+
+def cmd_web(a):
+    """web/index.html: the cartridge patcher as one self-contained page (web/patcher.js + the three patch lists)"""
+    js = open(os.path.join(ROOT, "web", "patcher.js"), encoding="utf-8").read().replace('if (typeof module !== "undefined") module.exports', 'if (false) module.exports')
+    patches = json.dumps({v: load_patch("nes-" + v) for v in ("hard", "medium", "easy")}, separators=(",", ":"))
+    page = WEB_PAGE.replace("@@SHA@@", NES_PRG_SHA1).replace("@@PATCHES@@", patches).replace("@@JS@@", js)
+    path = os.path.join(ROOT, "web", "index.html")
+    open(path, "w", encoding="utf-8", newline="\n").write(page); print("wrote web/index.html")
+
 # ---------------------------------------------------------------- pack (build scripts)
 def cmd_pack(a):
     """collect ld65's per-area output files (<prefix>.<area>) into dist/coop-<variant>.json"""
@@ -396,12 +492,13 @@ def main():
             p.add_argument("--all", action="store_true", help="the whole movie, not just our part")
             p.add_argument("--csv", action="store_true")
     sub.add_parser("lua", help="regenerate lua/*.lua from dist/")
+    sub.add_parser("web", help="regenerate web/index.html, the cartridge patcher for browsers")
     p = sub.add_parser("nes", help="patch your own cartridge ROM (Super Mario Bros.) into a co-op ROM")
     p.add_argument("rom"); p.add_argument("-v", "--variant", default="hard", choices=["hard", "medium", "easy"])
     p.add_argument("-o", "--output"); p.add_argument("--ips", help="also write an IPS patch (your ROM -> the co-op ROM)")
     p = sub.add_parser("pack", help="dist/coop-<variant>.json from ld65 output"); p.add_argument("variant"); p.add_argument("prefix")
     a = ap.parse_args()
-    return {"verify": cmd_verify, "movie": cmd_movie, "inputs": cmd_inputs, "lua": cmd_lua, "pack": cmd_pack, "nes": cmd_nes}[a.cmd](a) or 0
+    return {"verify": cmd_verify, "movie": cmd_movie, "inputs": cmd_inputs, "lua": cmd_lua, "pack": cmd_pack, "nes": cmd_nes, "web": cmd_web}[a.cmd](a) or 0
 
 if __name__ == "__main__":
     sys.exit(main())

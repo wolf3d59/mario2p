@@ -36,6 +36,7 @@ else
 fi
 echo "== Lua scripts"
 "$PY" tools/mario2p.py lua
+"$PY" tools/mario2p.py web
 echo "== input movies"
 for V in dual flicker; do "$PY" tools/mario2p.py movie -v $V -o out/mario2p-$V.fm2; done
 "$PY" tools/mario2p.py inputs -v dual > out/mario2p-dual-inputs.txt
