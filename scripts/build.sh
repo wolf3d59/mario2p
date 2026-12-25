@@ -22,12 +22,15 @@ if [ -n "$AS" ] && [ -n "$LD" ]; then
     "$LD" -C src/coop.cfg build/$V.o -o build/$V -m build/$V.map
     "$PY" tools/mario2p.py pack $V build/$V
   done
-  for V in hard medium easy; do          # the cartridge builds
+  for V in hard medium easy; do          # the cartridge builds: Japan/USA (nes) and Europe (pal)
     M=0; [ "$V" = medium ] && M=1; [ "$V" = easy ] && M=2
-    rm -f build/nes-$V.*
+    rm -f build/nes-$V.* build/pal-$V.*
     "$AS" -D DUALDRAW=1 -D MODE=$M -D NES=1 -I src src/coop.s -o build/nes-$V.o
     "$LD" -C src/coop-nes.cfg build/nes-$V.o -o build/nes-$V -m build/nes-$V.map
     "$PY" tools/mario2p.py pack nes-$V build/nes-$V
+    "$AS" -D DUALDRAW=1 -D MODE=$M -D NES=1 -D PAL=1 -I src src/coop.s -o build/pal-$V.o
+    "$LD" -C src/coop-pal.cfg build/pal-$V.o -o build/pal-$V -m build/pal-$V.map
+    "$PY" tools/mario2p.py pack pal-$V build/pal-$V
   done
   "$AS" src/loader.s -o build/loader.o
   "$LD" -C src/loader.cfg build/loader.o -o dist/loader.bin

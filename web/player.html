@@ -1,0 +1,17 @@
+<div id="play" hidden>
+  <div id="ptop"><button id="pback" title="Back to the patcher (Esc)">&#8249; BACK</button><button data-k="select">SELECT</button><button data-k="start">START</button><span id="pmsg" role="status"></span><button id="phelpBtn">CONTROLS</button><button id="preset">RESET</button><button id="pskin" title="CRT, TV or sharp picture">PICTURE</button><button id="pfs">FULL SCREEN</button></div>
+  <canvas id="pscreen" class="scr" width="256" height="240"></canvas><canvas id="pcrt" class="scr" hidden></canvas>
+  <div id="ppads">
+    <div id="pstick"><span class="l" data-side="left">&#9664;&#xFE0E;</span><span class="r" data-side="right">&#9654;&#xFE0E;</span><span class="u" data-side="up">&#9650;&#xFE0E;</span><span class="d" data-side="down">&#9660;&#xFE0E;</span></div>
+    <div id="pacts"><button id="pbB" data-k="B">B<br>RUN</button><button id="pbA" data-k="A">A<br>JUMP</button></div>
+  </div>
+  <div id="phelp" hidden><button id="phelpClose" aria-label="Close">&times;</button><h3>Controls</h3>
+<table><tr><th></th><th>Mario</th><th>Luigi</th></tr>
+<tr><td>move</td><td>the arrows</td><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td></tr>
+<tr><td>jump (A)</td><td><kbd>X</kbd>, <kbd>.</kbd> or <kbd>Space</kbd></td><td><kbd>G</kbd></td></tr>
+<tr><td>run, fireball (B)</td><td><kbd>Z</kbd> or <kbd>,</kbd></td><td><kbd>F</kbd></td></tr>
+<tr><td>start, pause</td><td><kbd>Enter</kbd></td><td></td></tr></table>
+<p>Two at one keyboard: Mario on the right with the arrows, <kbd>,</kbd> and <kbd>.</kbd>, Luigi on the left. Many keyboards miss keys when several are down at once, so controllers are better: the first one connected is Mario's, the second Luigi's. With one controller, Luigi plays on the keyboard.</p>
+<p>On a touch screen the pads are Mario's; Luigi needs a controller or a keyboard.</p>
+<p class="small">The emulator is <a href="https://github.com/SourMesen/Mesen" target="_blank" rel="noopener">Mesen</a> (GPL v3, <a href="https://fireflyk64.github.io/fsub/nes/MESEN-LICENSE" target="_blank" rel="noopener">licence</a>), loaded from <a href="https://fireflyk64.github.io/fsub/nes/" target="_blank" rel="noopener">FSUB on the NES</a>. Your game stays in this browser.</p></div>
+</div>

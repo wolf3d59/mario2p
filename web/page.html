@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NES two-player patcher: co-op for Super Mario Bros. (cartridge and Disk System)</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fbfaf7; --text: #1d1f22; --muted: #5b6370; --rule: #e4e1da; --card: #f2f0ea; --link: #2e6b1f; --ok: #2e6b1f; --bad: #b3261e; --warn: #8a5a00; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #131518; --text: #e6e8ec; --muted: #9aa3ad; --rule: #2a2e35; --card: #1b1e23; --link: #9fd66e; --ok: #9fd66e; --bad: #ff8a80; --warn: #e2b866; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
+  p { margin: 12px 0; } .muted { color: var(--muted); font-size: 0.93rem; }
+  a { color: var(--link); }
+  .card { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; margin: 20px 0; }
+  .card h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  label.opt { display: block; padding: 6px 0; cursor: pointer; }
+  label.opt b { font-weight: 600; }
+  input[type=file] { font: inherit; max-width: 100%; }
+  button { font: inherit; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--rule); background: var(--bg); color: var(--text); cursor: pointer; margin: 4px 8px 4px 0; }
+  button.primary { background: var(--link); color: var(--bg); border-color: var(--link); font-weight: 600; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  #status { min-height: 1.5em; font-weight: 600; } #status.ok { color: var(--ok); } #status.bad { color: var(--bad); } #status.warn { color: var(--warn); }
+  #drop { border: 2px dashed var(--muted); border-radius: 10px; padding: 18px 16px; text-align: center; } #drop p { margin: 0 0 10px; }
+  body.dragging #drop { border-color: var(--link); border-style: solid; background: var(--bg); }
+  #go[hidden] { display: none; }
+  #go { margin: 16px 0 4px; text-align: center; } #go p { margin: 8px 0 0; }
+  button.shiny { position: relative; overflow: hidden; display: inline-block; margin: 0; padding: 15px 34px; border: 0; border-radius: 14px; color: #fff; font-size: 1.3rem; font-weight: 800; letter-spacing: .01em; text-shadow: 0 1px 2px #0006;
+    background: linear-gradient(180deg, #58c653, #2a8a35 55%, #1f6f2a); box-shadow: 0 4px 0 #154d1d, 0 8px 22px #1f6f2a66, inset 0 1px 0 #ffffff80; }
+  button.shiny::after { content: ""; position: absolute; top: -20%; bottom: -20%; left: -45%; width: 32%; transform: skewX(-20deg); background: linear-gradient(90deg, #fff0, #ffffffa6, #fff0); animation: shine 3.2s ease-in-out infinite; }
+  button.shiny:hover { filter: brightness(1.07); } button.shiny:active { transform: translateY(3px); box-shadow: 0 1px 0 #154d1d, 0 3px 10px #1f6f2a66, inset 0 1px 0 #ffffff80; }
+  button.shiny:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+  @keyframes shine { 0%, 55% { left: -45%; } 90%, 100% { left: 120%; } }
+  @media (prefers-reduced-motion: reduce) { button.shiny::after { animation: none; display: none; } }
+  code { font-size: 0.92em; }
+  h2 { font-size: 1.25rem; margin: 40px 0 8px; }
+  ol.steps { padding-left: 1.4em; } ol.steps > li { margin: 1em 0; } ol.steps ul { margin: 6px 0; }
+  a.shot { display: block; margin: 10px 0 4px; } a.shot img { display: block; width: min(360px, 100%); height: auto; border: 1px solid var(--rule); border-radius: 6px; }
+  .ways a { font-weight: 600; }
+@@PLAYERCSS@@</style>
+</head>
+<body>
+<main>
+<h1>NES two-player patcher</h1>
+<p class="muted">Co-op for Super Mario Bros., cartridge and Famicom Disk System versions</p>
+<p>This page patches your own copy of the game so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi. It takes any of these:</p>
+<ul>
+<li>the cartridge ROM, <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i> or <i>(Europe)</i>, a <code>.nes</code> file, which you can also play right here;</li>
+<li>the Disk System image, <i>Super Mario Brothers (Japan)</i>, a <code>.fds</code> file. The patched disk starts in co-op by itself, with no script.</li>
+</ul>
+<p class="ways">Two ways to play: <a href="#patch">patch your game here</a> (cartridge or disk) and play it here or anywhere, or <a href="#lua">run a script in Mesen</a> (disk, no patching).</p>
+<p class="muted">Your file is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</p>
+
+<div class="card" id="patch">
+<h2>1. Choose your ROM or disk image</h2>
+<div id="drop"><p>Drop the file here, or</p><input type="file" id="rom" aria-label="ROM or disk image"></div>
+<p id="status" role="status"></p>
+<div id="go" hidden><button class="shiny" id="playBtn">&#9654;&#xFE0E; Play now, 2 players</button><p class="muted" id="playNote"></p></div>
+</div>
+
+<div class="card">
+<h2>2. Choose a difficulty</h2>
+<label class="opt"><input type="radio" name="mode" value="easy" data-name="normal" checked> <b>Normal</b>: a brother who dies sits out and the other plays on alone. He is back after the next pipe or vine, or when the level is cleared.</label>
+<label class="opt"><input type="radio" name="mode" value="medium" data-name="hard"> <b>Hard</b>: the same, but he is only back when the level is cleared.</label>
+<label class="opt"><input type="radio" name="mode" value="hard" data-name="expert"> <b>Expert</b>: when either brother loses a life, both start the level again.</label>
+<p class="muted">In normal and hard the life is lost only when the brother left alone dies too.</p>
+</div>
+
+<div class="card">
+<h2>3. Download it to play anywhere</h2>
+<button class="primary" id="dl-rom" disabled>Patched game</button>
+<button id="dl-ips" disabled>IPS patch (.ips)</button>
+<p class="muted">The patched file runs as it is. The IPS patch turns the same original file into it, for emulators and handhelds that apply patches themselves: give it the same name as the original, with <code>.ips</code> in place of <code>.nes</code> or <code>.fds</code>.</p>
+<p class="muted">Cartridge: the patched ROM is mapper 3 (CNROM) with a second graphics bank, in place of mapper 0, and the status bar can shift for a frame when the game is busy. Disk System: you still need the Disk System BIOS, as for the original disk. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
+</div>
+
+<h2 id="lua">Or: no patching, with a script in Mesen</h2>
+<p>If you have the Disk System version, you can leave the disk image as it is. A short script writes the patch into the game's memory while the title screen is showing. These steps were tested with Mesen 2.1.1.</p>
+<ol class="steps">
+<li><b>Download Mesen.</b> Get Mesen 2 from <a href="https://www.mesen.ca/">mesen.ca</a>. The one page has the Windows, macOS and Linux builds.</li>
+<li><b>Have your disk image ready.</b> You need your own copy of the Famicom Disk System release of Super Mario Bros. as a <code>.fds</code> file, and the Disk System BIOS (<code>disksys.rom</code>), which Mesen asks for the first time you open a disk.</li>
+<li><b>Download the script</b> for the difficulty you want:
+<ul>
+<li><b>Normal</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-easy.lua">coop-install-easy.lua</a></li>
+<li><b>Hard</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-medium.lua">coop-install-medium.lua</a></li>
+<li><b>Expert</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-hard.lua">coop-install-hard.lua</a></li>
+</ul>
+The difficulties are the ones described above. To change difficulty, reload the disk first.</li>
+<li><b>Plug in and configure two controllers.</b> In Mesen, open Settings, then Input, then NES. Set Port 1 and Port 2 to "NES Controller" and use Setup to map each one to a gamepad or to keys.
+<a class="shot" href="try-controllers.png"><img src="try-controllers.png" width="620" height="290" alt="Mesen's NES input settings with Port 1 and Port 2 both set to NES Controller, each with a Setup button" loading="lazy"></a></li>
+<li><b>Open the script window.</b> Load the disk, then choose Debug, then Script Window.
+<a class="shot" href="try-debug-menu.png"><img src="try-debug-menu.png" width="512" height="410" alt="Mesen's Debug menu with Script Window highlighted" loading="lazy"></a></li>
+<li><b>Load the script.</b> In the script window, click the open-folder button and pick the script you saved. The log at the bottom should say "co-op patch installed". If it doesn't, press the run button (the triangle).
+<a class="shot" href="try-script-window.png"><img src="try-script-window.png" width="600" height="500" alt="Mesen's script window with the co-op script loaded; the open and run buttons are highlighted" loading="lazy"></a></li>
+<li><b>Play.</b> Press Start on controller 1 at the title screen. Controller 1 is Mario and controller 2 is Luigi.</li>
+</ol>
+<p class="muted">The script's patch lives in memory. It survives a reset but not a power cycle or reloading the disk, so run the script again after either. How it all works: <a href="https://fireflyk64.github.io/makingmario2p/">NES Mario: How I met your brother</a>.</p>
+</main>
+@@PLAYERHTML@@
+<script>
+const FDS_SHA1 = "@@FDSSHA@@", CARTS = @@CARTS@@;
+const PATCHES = @@PATCHES@@;
+@@JS@@
+@@PLAYERJS@@
+(function () {
+  const $ = id => document.getElementById(id), status = $("status");
+  let rom = null, cart = null, name = "smb", kind = "nes", done = null, turn = 0;      // done: the co-op build a dropped file already has
+  function say(text, cls) { status.textContent = text; status.className = cls || ""; }
+  const chosen = () => document.querySelector("input[name=mode]:checked"), label = mode => document.querySelector("input[name=mode][value=" + mode + "]").dataset.name;
+  function show() {
+    const ok = !!rom, nes = ok && kind === "nes";
+    $("dl-rom").disabled = !ok || !!done; $("dl-ips").disabled = !ok || !!done || (nes && !cart.ips); $("go").hidden = !nes;
+    if (nes) $("playNote").textContent = "In " + label(done || chosen().value) + " mode. Two controllers, or both on one keyboard.";
+  }
+  async function open(f) {
+    const mine = ++turn; rom = cart = done = null; show(); if (!f) { say(""); return; }
+    say("Reading " + f.name + "\u2026");
+    try {
+      const data = new Uint8Array(await f.arrayBuffer()); let text, cls = "ok", c = null, k = "nes", d = null;
+      if (isFds(data)) {
+        k = "fds"; const h = fdsHeader(data), why = checkDisk(data, await sha1(data.slice(h, h + 65500)), FDS_SHA1);
+        if (why) { if (mine === turn) say(why, "bad"); return; }
+        text = "This is the right disk image (Disk System). Download it below; playing in this page needs the cartridge version.";
+      } else if ((d = patchedWith(data, PATCHES))) text = "This ROM already has the co-op patch (" + label(d) + "). It is ready to play.";
+      else {
+        c = await findCart(data, CARTS);
+        if (c.error) { if (mine === turn) say(c.error, "bad"); return; }
+        text = "Found " + c.name + ".";
+        if (!c.exact) { cls = "warn"; text = "Found " + c.name + ", but this copy has been changed or was read with errors (" + (128 - c.blocks) + " of 128 blocks differ). It is patched anyway and may misbehave."; }
+        if (!c.ips) text += " Its layout is unusual, so there is no IPS patch for it; the patched game is fine.";
+      }
+      if (mine !== turn) return;
+      rom = data; cart = c || { ips: false }; kind = k; done = d; name = f.name.replace(/[.](nes|fds|bin|rom|prg)$/i, ""); say(text, cls); show();
+    } catch (err) { if (mine === turn) say("Could not read the file: " + err.message, "bad"); }
+  }
+  $("rom").addEventListener("change", e => open(e.target.files[0]));
+  for (const r of document.querySelectorAll("input[name=mode]")) r.addEventListener("change", show);
+  // a file dropped anywhere on the page
+  let over = 0; const files = e => e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+  addEventListener("dragenter", e => { if (files(e)) { e.preventDefault(); over++; document.body.classList.add("dragging"); } });
+  addEventListener("dragover", e => { if (files(e)) e.preventDefault(); });
+  addEventListener("dragleave", e => { if (files(e) && --over <= 0) { over = 0; document.body.classList.remove("dragging"); } });
+  addEventListener("drop", e => { if (!files(e)) return; e.preventDefault(); over = 0; document.body.classList.remove("dragging"); if (!document.body.classList.contains("playing")) { $("rom").value = ""; open(e.dataTransfer.files[0]); } });
+  function save(bytes, fileName) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  // the radio's value is the build (easy, medium, hard); data-name is what the page calls it (normal, hard, expert)
+  function build() { const r = chosen(), mode = r.value; return [r.dataset.name, done ? rom : kind === "fds" ? patchDisk(rom, PATCHES.fds[mode]) : patchRom(cart, PATCHES[cart.build][mode])]; }
+  $("playBtn").addEventListener("click", () => { const [mode, out] = build(); player.start(out, "Mario and Luigi, " + (done ? label(done) : mode) + " mode"); });
+  $("dl-rom").addEventListener("click", () => { const [mode, out] = build(); save(out, name + " (co-op " + mode + ")." + kind); });
+  $("dl-ips").addEventListener("click", () => { const [mode, out] = build(); save(makeIps(rom, out), name + " (co-op " + mode + ").ips"); });
+})();
+</script>
+</body>
+</html>

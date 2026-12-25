@@ -1,29 +1,59 @@
 // mario2p patcher: the same steps as "tools/mario2p.py nes" and "tools/mario2p.py fds". Works in a browser
-// and in Node. The page sets PATCHES = {nes: {hard: [[address, "hex"], ...], medium, easy}, fds: {...}},
-// PRG_SHA1 and FDS_SHA1.
+// and in Node. The page sets PATCHES = {nes: {hard: [[address, "hex"], ...], medium, easy}, pal: {...},
+// fds: {...}}, CARTS and FDS_SHA1.
 "use strict";
 const TILES = [0xE5, 0xE6, 0xEB, 0xEC, 0xED, 0xEE, 0xB8, 0xB9, 0xBA, 0xBB, 0xBC, 0xBD,
                0x7C, 0x7D, 0xD1, 0x8C, 0xD3, 0xD2, 0x89, 0x88, 0x8B, 0x8A, 0xD5, 0xD4, 0xE3, 0xE2, 0xD6, 0xD9];
 
 function hexBytes(h) { const b = new Uint8Array(h.length / 2); for (let i = 0; i < b.length; i++) b[i] = parseInt(h.substr(2 * i, 2), 16); return b; }
 
-// Why a ROM cannot be used, or null. sha1hex: SHA-1 of the 32 KB program (bytes 16..32783), lower-case hex.
-function checkRom(rom, sha1hex, expected) {
-  if (rom.length < 16 + 0xA000 || rom[0] !== 0x4E || rom[1] !== 0x45 || rom[2] !== 0x53 || rom[3] !== 0x1A)
-    return "This is not an iNES file (.nes).";
-  if (rom[4] !== 2 || rom[5] !== 1 || (rom[6] >> 4) || (rom[7] & 0xF0))
-    return "This is not the expected cartridge image: 32 KB program, 8 KB tiles, mapper 0.";
-  if (sha1hex !== expected)
-    return "The program in this ROM is not Super Mario Bros. (Japan, USA) / (World). It may be another revision, or already patched.";
+const crcTable = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[i] = c >>> 0; } return t; })();
+function crc32(b, from, to) { let c = 0xFFFFFFFF; for (let i = from; i < to; i++) c = crcTable[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+async function sha1(bytes) { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", bytes))).map(b => b.toString(16).padStart(2, "0")).join(""); }
+
+// Find the game in a dump by its contents. The header is not trusted: dumping tools fill it in differently, leave
+// it out, or add a trainer or extra banks. carts = dist/cartridges.json (hashes only).
+// Returns {error} or {build: "nes"|"pal", prg, chr, exact, blocks, name, ips, patched}.
+async function findCart(data, carts) {
+  if (data[0] === 0x50 && data[1] === 0x4B && data[2] === 3 && data[3] === 4) return { error: "This is a zip archive. Unpack it and choose the .nes file inside." };
+  let best = null;
+  for (const base of [16, 0, 528, 512]) for (let off = base; off + 0x8000 <= data.length; off += 0x2000) {
+    if (data[off + 0x7FFA] !== 0x82 || data[off + 0x7FFB] !== 0x80 || data[off + 0x7FFC] !== 0 || data[off + 0x7FFD] !== 0x80) continue;   // NMI and reset vectors
+    const sha = await sha1(data.slice(off, off + 0x8000));
+    for (const c of carts.programs) if (c.sha1 === sha && (!best || best.n < 1000)) best = { n: 1000, off, c };
+    for (const c of carts.programs) if (c.blocks) {
+      let n = 0; for (let k = 0; k < 128; k++) if (crc32(data, off + k * 256, off + k * 256 + 256) === c.blocks[k]) n++;
+      if (n >= 90 && (!best || n > best.n)) best = { n, off, c };
+    }
+  }
+  if (!best) return { error: "Super Mario Bros. was not found in this file. It has to be the game on its own (Japan, USA, World or Europe), not a multi-game cartridge." };
+  const { n, off, c } = best, exact = n === 1000, prg = data.slice(off, off + 0x8000);
+  if (exact) for (const [addr, hx] of c.fix || []) prg.set(hexBytes(hx), addr - 0x8000);
+  let tiles = null;                              // the tiles: the bank whose sprite half matches best
+  for (let o = off % 0x2000; o + 0x2000 <= data.length; o += 0x2000) {
+    if (o >= off && o < off + 0x8000) continue;
+    let m = 0; for (let k = 0; k < 16; k++) if (crc32(data, o + k * 256, o + k * 256 + 256) === carts.tiles[k]) m++;
+    if (m >= 8 && (!tiles || m > tiles.m)) tiles = { m, o };
+  }
+  if (!tiles) return { error: "The program is there, but the 8 KB of graphics is missing: this dump is incomplete." };
+  return { build: c.build, prg, chr: data.slice(tiles.o, tiles.o + 0x2000), exact, blocks: n, name: c.name, ips: off === 16 && tiles.o === 16 + 0x8000 };
+}
+
+// Which co-op build a file already has, or null.
+function patchedWith(data, patches) {
+  for (const build of ["nes", "pal"]) for (const mode of ["easy", "medium", "hard"])
+    if (data.length === 16 + 0xC000 && patches[build][mode].every(([a, hx]) => { const o = a >= 0x8000 ? 16 + a - 0x8000 : 16 + 0xA000 + a - 0x160, b = hexBytes(hx); return b.every((v, i) => data[o + i] === v); })) return mode;
   return null;
 }
 
 // The co-op ROM: mapper 3 with two tile banks. Bank 0 is the game's tiles with a few redrawn for Luigi's
 // palette; bank 1 starts with the 128 bytes that the patch copies to $0160 at reset.
-function patchRom(rom, patch) {
+function patchRom(cart, patch) {
   const out = new Uint8Array(16 + 0x8000 + 0x4000).fill(0xFF);
-  out.set(rom.subarray(0, 16 + 0xA000), 0);
+  // a clean header: 2 program banks, 2 tile banks, mapper 3, vertical mirroring; byte 9 = 1 for the European game
+  out.set([0x4E, 0x45, 0x53, 0x1A, 2, 2, 0x31, 0, 0, cart.build === "pal" ? 1 : 0, 0, 0, 0, 0, 0, 0], 0);
   const prg = 16, chr0 = 16 + 0x8000, chr1 = 16 + 0xA000;
+  out.set(cart.prg, prg); out.set(cart.chr, chr0);
   for (const [addr, hx] of patch) {
     const b = hexBytes(hx);
     if (addr >= 0x8000) out.set(b, prg + addr - 0x8000);
@@ -33,7 +63,6 @@ function patchRom(rom, patch) {
     const o = chr0 + t * 16, p0 = out.slice(o, o + 8), p1 = out.slice(o + 8, o + 16);
     for (let i = 0; i < 8; i++) { out[o + i] = p0[i] ^ p1[i]; out[o + 8 + i] = p0[i]; }
   }
-  out[5] = 2; out[6] = (out[6] & 0x0F) | 0x30;
   return out;
 }
 
@@ -103,4 +132,4 @@ function makeIps(old, neu) {
   return new Uint8Array(out);
 }
 
-if (typeof module !== "undefined") module.exports = { checkRom, patchRom, makeIps, TILES, isFds, fdsHeader, checkDisk, patchDisk };
+if (typeof module !== "undefined") module.exports = { findCart, patchedWith, patchRom, makeIps, TILES, isFds, fdsHeader, checkDisk, patchDisk };

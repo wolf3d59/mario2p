@@ -39,8 +39,8 @@ address back and starts the game.
 
 ### Cartridge version (NES)
 
-The patch also builds for the cartridge game, *Super Mario Bros. (Japan, USA)* / *(World)*. There is
-no script for it: the tool writes a patched copy of your own ROM, which runs in any emulator, on
+The patch also builds for the cartridge game: *Super Mario Bros. (Japan, USA)* / *(World)*, and
+*(Europe)*. There is no script for it: the tool writes a patched copy of your own ROM, which runs in any emulator, on
 handhelds and on flash carts.
 
 ```
@@ -52,7 +52,10 @@ open `web/index.html` (also at https://wolf3d59.github.io/mario2p/, served from 
 choose your file and download the patched one or an IPS patch. The file is read in the browser and not uploaded.
 
 `-v` is `hard`, `medium` or `easy` (see Difficulty). `--ips out.ips` also writes an IPS patch from
-your ROM to the patched one. The tool checks the ROM's program by SHA-1 and refuses anything else.
+your ROM to the patched one. The tool finds the
+game in the file by its contents, so a missing or odd header, a trainer, doubled banks or bytes at the end do
+not matter. It knows the two official programs and one modified copy that circulates (world select), whose
+changes it undoes; any other modified copy is patched with a warning if at least 90 of its 128 blocks match.
 
 Differences from the disk version:
 - The patched ROM is mapper 3 (CNROM) with a second 8 KB graphics bank, in place of mapper 0. The
@@ -61,6 +64,12 @@ Differences from the disk version:
 - The game's own frame routine and sprite 0 split stay (the cartridge has no timer interrupt). On a
   frame where the game logic runs long, the status bar is drawn shifted for that frame.
 - No ACE route. Luigi's colours, the three difficulties and world select (hard) are the same.
+- The European game has the same code at every place the patch touches, some of it at other addresses. Its
+  builds use `smb_pal.inc` and `coop-pal.cfg`; the patched header says PAL, and it runs at 50 frames a second.
+
+The browser page also plays a cartridge ROM in place, two players: drop the file and press Play. The player
+(`web/player.js`) loads the Mesen emulator from https://fireflyk64.github.io/fsub/nes/; no emulator is in this
+repository.
 
 ### Difficulty
 

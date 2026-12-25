@@ -39,6 +39,10 @@ if ($as) {
     & $as -D "DUALDRAW=1" -D "MODE=$m" -D "NES=1" -I src src\coop.s -o "build\nes-$v.o"; if ($LASTEXITCODE) { throw "ca65 failed" }
     & $ld -C src\coop-nes.cfg "build\nes-$v.o" -o "build\nes-$v" -m "build\nes-$v.map"; if ($LASTEXITCODE) { throw "ld65 failed" }
     Py tools\mario2p.py pack "nes-$v" "build\nes-$v"
+    Remove-Item "build\pal-$v.*" -ErrorAction SilentlyContinue
+    & $as -D "DUALDRAW=1" -D "MODE=$m" -D "NES=1" -D "PAL=1" -I src src\coop.s -o "build\pal-$v.o"; if ($LASTEXITCODE) { throw "ca65 failed" }
+    & $ld -C src\coop-pal.cfg "build\pal-$v.o" -o "build\pal-$v" -m "build\pal-$v.map"; if ($LASTEXITCODE) { throw "ld65 failed" }
+    Py tools\mario2p.py pack "pal-$v" "build\pal-$v"
   }
   & $as src\loader.s -o build\loader.o; if ($LASTEXITCODE) { throw "ca65 failed" }
   & $ld -C src\loader.cfg build\loader.o -o dist\loader.bin; if ($LASTEXITCODE) { throw "ld65 failed" }

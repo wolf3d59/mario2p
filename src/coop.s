@@ -20,7 +20,11 @@
 ; The addresses come from smb_nes.inc and coop-nes.cfg. The cartridge has no timer interrupt, so
 ; the game's own NMI routine and sprite 0 split stay. Its program is ROM, so the code the disk
 ; build keeps in RAM at $0160 is copied there at reset (Boot) from a second CHR bank.
-.ifdef NES
+; -D PAL=1 with NES=1: the European cartridge. Its code is the same at every place the patch touches,
+; some of it at other addresses (smb_pal.inc, coop-pal.cfg).
+.ifdef PAL
+.include "smb_pal.inc"
+.elseif .defined(NES)
 .include "smb_nes.inc"
 .else
 .include "smb_fds.inc"
@@ -42,7 +46,10 @@ DUALDRAW = 0
 LIFTSINK = 2
 .endif
 ; intuited from label map
-.ifdef NES
+.ifdef PAL
+LargePlatformBoundBox = $E27B
+FBALL_BCC           = $B629
+.elseif .defined(NES)
 LargePlatformBoundBox = $E273
 FBALL_BCC           = $B629     ; the BCC in ProcFireball_Bubble
 .else

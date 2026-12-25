@@ -323,22 +323,49 @@ def cmd_lua(a):
 
 
 # ---------------------------------------------------------------- cartridge (NES) version
-NES_PRG_SHA1 = "fefa1097449a3a11ebf8c6199e905996c5dc8fbd"      # Super Mario Bros. (Japan, USA) / (World): the 32 KB program
 NES_TILES = [0xE5, 0xE6, 0xEB, 0xEC, 0xED, 0xEE,  0xB8, 0xB9, 0xBA, 0xBB, 0xBC, 0xBD,
              0x7C, 0x7D, 0xD1, 0x8C, 0xD3, 0xD2, 0x89, 0x88, 0x8B, 0x8A, 0xD5, 0xD4, 0xE3, 0xE2,  0xD6, 0xD9]
+
+CARTS = json.load(open(os.path.join(DIST, "cartridges.json")))      # what the known programs look like (hashes only)
+
+def nes_find(data):
+    """Find the game in a dump by its contents; the header is not trusted (dumping tools fill it in differently,
+    leave it out, or add a trainer or extra banks). Returns a dict: build ("nes" or "pal"), prg, chr, note, exact,
+    ips (whether the bytes sit where a plain iNES file has them), or raises SystemExit with the reason."""
+    import hashlib, zlib
+    if data[:4] == b"PK\x03\x04": raise SystemExit("this is a zip archive: unpack it and use the .nes file inside")
+    best = None
+    for base in (16, 0, 528, 512):
+        for off in range(base, len(data) - 0x7FFF, 0x2000):
+            prg = data[off:off + 0x8000]
+            if prg[0x7FFA:0x7FFE] != b"\x82\x80\x00\x80": continue      # NMI and reset vectors
+            sha = hashlib.sha1(prg).hexdigest()
+            for c in CARTS["programs"]:
+                if c["sha1"] == sha and (best is None or best[0] < 1000): best = (1000, off, c)
+            blocks = [zlib.crc32(prg[k:k + 256]) for k in range(0, 0x8000, 256)]
+            for c in CARTS["programs"]:
+                if "blocks" in c:
+                    n = sum(x == y for x, y in zip(blocks, c["blocks"]))
+                    if n >= 90 and (best is None or n > best[0]): best = (n, off, c)
+    if best is None: raise SystemExit("no Super Mario Bros. program was found in this file")
+    n, off, c = best; prg = bytearray(data[off:off + 0x8000]); exact = n == 1000
+    for addr, hx in c.get("fix", []) if exact else []: prg[addr - 0x8000:addr - 0x8000 + len(hx) // 2] = bytes.fromhex(hx)
+    chr0 = None                                   # the tiles: the bank whose sprite half matches best
+    for o in range(off % 0x2000, len(data) - 0x1FFF, 0x2000):
+        if off <= o < off + 0x8000: continue
+        m = sum(zlib.crc32(data[o + k:o + k + 256]) == x for k, x in zip(range(0, 0x1000, 256), CARTS["tiles"]))
+        if m >= 8 and (chr0 is None or m > chr0[0]): chr0 = (m, o)
+    if chr0 is None: raise SystemExit("the program is there but the 8 KB of graphics is not: this dump is incomplete")
+    return dict(build=c["build"], prg=prg, chr=bytearray(data[chr0[1]:chr0[1] + 0x2000]), exact=exact, blocks=n, name=c["name"],
+                ips=off == 16 and chr0[1] == 16 + 0x8000)
 
 def nes_patch(rom, variant):
     """the cartridge ROM with the co-op patch. The result is a CNROM image (mapper 3) with two CHR banks:
     bank 0 is the game's tiles (a few redrawn for Luigi's palette), bank 1 starts with the 128 bytes that
     Boot copies to $0160 at reset."""
-    import hashlib
-    if rom[:4] != b"NES\x1a" or rom[4] != 2 or rom[5] != 1 or (rom[6] >> 4) | (rom[7] & 0xF0):
-        raise SystemExit("not the expected cartridge image: iNES, 32 KB program, 8 KB tiles, mapper 0")
-    hdr, prg, chr0 = bytearray(rom[:16]), bytearray(rom[16:16 + 0x8000]), bytearray(rom[16 + 0x8000:16 + 0xA000])
-    if hashlib.sha1(prg).hexdigest() != NES_PRG_SHA1:
-        raise SystemExit("the program in this ROM is not Super Mario Bros. (Japan, USA): SHA-1 of the 32 KB after the header differs")
+    g = nes_find(rom); prg, chr0 = g["prg"], g["chr"]
     ram = bytearray([0xFF]) * 0x2000
-    for addr, hx in load_patch("nes-" + variant):
+    for addr, hx in load_patch(g["build"] + "-" + variant):
         b = bytes.fromhex(hx)
         if addr >= 0x8000: prg[addr - 0x8000:addr - 0x8000 + len(b)] = b
         else:
@@ -347,8 +374,9 @@ def nes_patch(rom, variant):
     for t in NES_TILES:                          # colour 1 -> 3, 2 -> 1, 3 -> 2 (see docs/how-it-works.md)
         p0, p1 = chr0[t * 16:t * 16 + 8], chr0[t * 16 + 8:t * 16 + 16]
         chr0[t * 16:t * 16 + 8] = bytes(x ^ y for x, y in zip(p0, p1)); chr0[t * 16 + 8:t * 16 + 16] = p0
-    hdr[5] = 2; hdr[6] = (hdr[6] & 0x0F) | 0x30
-    return bytes(hdr + prg + chr0 + ram)
+    # a clean header: 2 program banks, 2 tile banks, mapper 3, vertical mirroring; byte 9 = 1 for the European game
+    hdr = b"NES\x1a\x02\x02\x31\x00\x00" + bytes([g["build"] == "pal"]) + bytes(6)
+    return bytes(hdr + prg + chr0 + ram), g
 
 # ---------------------------------------------------------------- Disk System image (.fds)
 FDS_SIDE_SHA1 = "383ad8e3890a95de9595f0a6087648f51177da13"      # Super Mario Brothers (Japan), the 65,500-byte disk side
@@ -419,147 +447,28 @@ def ips(old, new):
     return bytes(out + b"EOF")
 
 def cmd_nes(a):
-    rom = open(a.rom, "rb").read(); new = nes_patch(rom, a.variant)
+    rom = open(a.rom, "rb").read(); new, g = nes_patch(rom, a.variant)
+    print("found: " + g["name"] + ("" if g["exact"] else f", modified ({128 - g['blocks']} of 128 blocks differ): patched anyway, but it may misbehave"))
+    if a.ips and not g["ips"]: raise SystemExit("no IPS for this file: its layout is not a plain .nes file's, so the patch would contain the game")
     out = a.output or f"mario2p-{a.variant}.nes"
     open(out, "wb").write(new); print(f"wrote {out} ({len(new)} bytes, mapper 3)")
     if a.ips:
         open(a.ips, "wb").write(ips(rom, new)); print(f"wrote {a.ips}")
 
-WEB_PAGE = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NES two-player patcher: co-op for Super Mario Bros. (cartridge and Disk System)</title>
-<style>
-  :root { color-scheme: light dark; --bg: #fbfaf7; --text: #1d1f22; --muted: #5b6370; --rule: #e4e1da; --card: #f2f0ea; --link: #2e6b1f; --ok: #2e6b1f; --bad: #b3261e; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #131518; --text: #e6e8ec; --muted: #9aa3ad; --rule: #2a2e35; --card: #1b1e23; --link: #9fd66e; --ok: #9fd66e; --bad: #ff8a80; } }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 64px; }
-  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
-  p { margin: 12px 0; } .muted { color: var(--muted); font-size: 0.93rem; }
-  a { color: var(--link); }
-  .card { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; margin: 20px 0; }
-  .card h2 { font-size: 1.05rem; margin: 0 0 8px; }
-  label.opt { display: block; padding: 6px 0; cursor: pointer; }
-  label.opt b { font-weight: 600; }
-  input[type=file] { font: inherit; max-width: 100%; }
-  button { font: inherit; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--rule); background: var(--bg); color: var(--text); cursor: pointer; margin: 4px 8px 4px 0; }
-  button.primary { background: var(--link); color: var(--bg); border-color: var(--link); font-weight: 600; }
-  button:disabled { opacity: 0.45; cursor: default; }
-  #status { min-height: 1.5em; font-weight: 600; } #status.ok { color: var(--ok); } #status.bad { color: var(--bad); }
-  code { font-size: 0.92em; }
-  h2 { font-size: 1.25rem; margin: 40px 0 8px; }
-  ol.steps { padding-left: 1.4em; } ol.steps > li { margin: 1em 0; } ol.steps ul { margin: 6px 0; }
-  a.shot { display: block; margin: 10px 0 4px; } a.shot img { display: block; width: min(360px, 100%); height: auto; border: 1px solid var(--rule); border-radius: 6px; }
-  .ways a { font-weight: 600; }
-</style>
-</head>
-<body>
-<main>
-<h1>NES two-player patcher</h1>
-<p class="muted">Co-op for Super Mario Bros., cartridge and Famicom Disk System versions</p>
-<p>This page patches your own copy of the game so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi. It takes either version:</p>
-<ul>
-<li>the cartridge ROM, <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i>, a <code>.nes</code> file;</li>
-<li>the Disk System image, <i>Super Mario Brothers (Japan)</i>, a <code>.fds</code> file. The patched disk starts in co-op by itself, with no script.</li>
-</ul>
-<p class="ways">Two ways to play: <a href="#patch">patch your game here</a> (cartridge or disk), or <a href="#lua">run a script in Mesen</a> (disk, no patching).</p>
-<p class="muted">Your file is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</p>
-
-<div class="card" id="patch">
-<h2>1. Choose your ROM or disk image</h2>
-<input type="file" id="rom" accept=".nes,.fds">
-<p id="status" role="status"></p>
-</div>
-
-<div class="card">
-<h2>2. Choose a difficulty</h2>
-<label class="opt"><input type="radio" name="mode" value="easy" data-name="normal" checked> <b>Normal</b>: a brother who dies sits out and the other plays on alone. He is back after the next pipe or vine, or when the level is cleared.</label>
-<label class="opt"><input type="radio" name="mode" value="medium" data-name="hard"> <b>Hard</b>: the same, but he is only back when the level is cleared.</label>
-<label class="opt"><input type="radio" name="mode" value="hard" data-name="expert"> <b>Expert</b>: when either brother loses a life, both start the level again.</label>
-<p class="muted">In normal and hard the life is lost only when the brother left alone dies too.</p>
-</div>
-
-<div class="card">
-<h2>3. Download</h2>
-<button class="primary" id="dl-rom" disabled>Patched game</button>
-<button id="dl-ips" disabled>IPS patch (.ips)</button>
-<p class="muted">The patched file runs as it is. The IPS patch turns the same original file into it, for emulators and handhelds that apply patches themselves: give it the same name as the original, with <code>.ips</code> in place of <code>.nes</code> or <code>.fds</code>.</p>
-<p class="muted">Cartridge: the patched ROM is mapper 3 (CNROM) with a second graphics bank, in place of mapper 0, and the status bar can shift for a frame when the game is busy. Disk System: you still need the Disk System BIOS, as for the original disk. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
-</div>
-
-<h2 id="lua">Or: no patching, with a script in Mesen</h2>
-<p>If you have the Disk System version, you can leave the disk image as it is. A short script writes the patch into the game's memory while the title screen is showing. These steps were tested with Mesen 2.1.1.</p>
-<ol class="steps">
-<li><b>Download Mesen.</b> Get Mesen 2 from <a href="https://www.mesen.ca/">mesen.ca</a>. The one page has the Windows, macOS and Linux builds.</li>
-<li><b>Have your disk image ready.</b> You need your own copy of the Famicom Disk System release of Super Mario Bros. as a <code>.fds</code> file, and the Disk System BIOS (<code>disksys.rom</code>), which Mesen asks for the first time you open a disk.</li>
-<li><b>Download the script</b> for the difficulty you want:
-<ul>
-<li><b>Normal</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-easy.lua">coop-install-easy.lua</a></li>
-<li><b>Hard</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-medium.lua">coop-install-medium.lua</a></li>
-<li><b>Expert</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-hard.lua">coop-install-hard.lua</a></li>
-</ul>
-The difficulties are the ones described above. To change difficulty, reload the disk first.</li>
-<li><b>Plug in and configure two controllers.</b> In Mesen, open Settings, then Input, then NES. Set Port 1 and Port 2 to "NES Controller" and use Setup to map each one to a gamepad or to keys.
-<a class="shot" href="try-controllers.png"><img src="try-controllers.png" width="620" height="290" alt="Mesen's NES input settings with Port 1 and Port 2 both set to NES Controller, each with a Setup button" loading="lazy"></a></li>
-<li><b>Open the script window.</b> Load the disk, then choose Debug, then Script Window.
-<a class="shot" href="try-debug-menu.png"><img src="try-debug-menu.png" width="512" height="410" alt="Mesen's Debug menu with Script Window highlighted" loading="lazy"></a></li>
-<li><b>Load the script.</b> In the script window, click the open-folder button and pick the script you saved. The log at the bottom should say "co-op patch installed". If it doesn't, press the run button (the triangle).
-<a class="shot" href="try-script-window.png"><img src="try-script-window.png" width="600" height="500" alt="Mesen's script window with the co-op script loaded; the open and run buttons are highlighted" loading="lazy"></a></li>
-<li><b>Play.</b> Press Start on controller 1 at the title screen. Controller 1 is Mario and controller 2 is Luigi.</li>
-</ol>
-<p class="muted">The script's patch lives in memory. It survives a reset but not a power cycle or reloading the disk, so run the script again after either. How it all works: <a href="https://fireflyk64.github.io/makingmario2p/">NES Mario: How I met your brother</a>.</p>
-</main>
-<script>
-const PRG_SHA1 = "@@SHA@@", FDS_SHA1 = "@@FDSSHA@@";
-const PATCHES = @@PATCHES@@;
-@@JS@@
-(function () {
-  const $ = id => document.getElementById(id), status = $("status");
-  let rom = null, name = "smb", kind = "nes";
-  function say(text, cls) { status.textContent = text; status.className = cls || ""; }
-  function ready(ok) { $("dl-rom").disabled = !ok; $("dl-ips").disabled = !ok; }
-  async function sha1(bytes) { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", bytes))).map(b => b.toString(16).padStart(2, "0")).join(""); }
-  $("rom").addEventListener("change", async e => {
-    rom = null; ready(false);
-    const f = e.target.files[0]; if (!f) { say(""); return; }
-    try {
-      const data = new Uint8Array(await f.arrayBuffer()); let why;
-      if (isFds(data)) { const h = fdsHeader(data); kind = "fds"; why = checkDisk(data, await sha1(data.subarray(h, h + 65500)), FDS_SHA1); }
-      else { kind = "nes"; why = checkRom(data, data.length >= 16 + 0x8000 ? await sha1(data.subarray(16, 16 + 0x8000)) : "", PRG_SHA1); }
-      if (why) { say(why, "bad"); return; }
-      rom = data; name = f.name.replace(/[.](nes|fds)$/i, "");
-      say(kind === "fds" ? "This is the right disk image (Disk System)." : "This is the right ROM (cartridge).", "ok"); ready(true);
-    } catch (err) { say("Could not read the file: " + err.message, "bad"); }
-  });
-  function save(bytes, fileName) {
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
-    a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  }
-  // the radio's value is the build (easy, medium, hard); data-name is what the page calls it (normal, hard, expert)
-  function build() { const r = document.querySelector("input[name=mode]:checked"), mode = r.value; return [r.dataset.name, kind === "fds" ? patchDisk(rom, PATCHES.fds[mode]) : patchRom(rom, PATCHES.nes[mode])]; }
-  $("dl-rom").addEventListener("click", () => { const [mode, out] = build(); save(out, name + " (co-op " + mode + ")." + kind); });
-  $("dl-ips").addEventListener("click", () => { const [mode, out] = build(); save(makeIps(rom, out), name + " (co-op " + mode + ").ips"); });
-})();
-</script>
-</body>
-</html>
-"""
-
 def cmd_web(a):
     """web/index.html: the patcher for the cartridge ROM and the disk image as one self-contained page"""
-    js = open(os.path.join(ROOT, "web", "patcher.js"), encoding="utf-8").read().replace('if (typeof module !== "undefined") module.exports', 'if (false) module.exports')
-    patches = json.dumps({"nes": {v: load_patch("nes-" + v) for v in ("hard", "medium", "easy")},
+    read = lambda f: open(os.path.join(ROOT, "web", f), encoding="utf-8").read()
+    page = read("page.html"); js = read("patcher.js").replace('if (typeof module !== "undefined") module.exports', 'if (false) module.exports')
+    patches = json.dumps({"nes": {v: load_patch("nes-" + v) for v in ("hard", "medium", "easy")}, "pal": {v: load_patch("pal-" + v) for v in ("hard", "medium", "easy")},
                           "fds": {"hard": load_patch("dual"), "medium": load_patch("medium"), "easy": load_patch("easy")}}, separators=(",", ":"))
-    page = WEB_PAGE.replace("@@SHA@@", NES_PRG_SHA1).replace("@@FDSSHA@@", FDS_SIDE_SHA1).replace("@@PATCHES@@", patches).replace("@@JS@@", js)
+    page = page.replace("@@CARTS@@", json.dumps(CARTS, separators=(",", ":"))).replace("@@FDSSHA@@", FDS_SIDE_SHA1).replace("@@PATCHES@@", patches).replace("@@JS@@", js).replace("@@PLAYERCSS@@", read("player.css")).replace("@@PLAYERHTML@@", read("player.html")).replace("@@PLAYERJS@@", read("player.js"))
     path = os.path.join(ROOT, "web", "index.html")
     open(path, "w", encoding="utf-8", newline="\n").write(page); print("wrote web/index.html")
 
 # ---------------------------------------------------------------- pack (build scripts)
 def cmd_pack(a):
     """collect ld65's per-area output files (<prefix>.<area>) into dist/coop-<variant>.json"""
-    cfg = open(os.path.join(ROOT, "src", "coop-nes.cfg" if a.variant.startswith("nes") else "coop.cfg")).read()
+    cfg = open(os.path.join(ROOT, "src", "coop-nes.cfg" if a.variant.startswith("nes") else "coop-pal.cfg" if a.variant.startswith("pal") else "coop.cfg")).read()
     out, total = [], 0
     for name, start in re.findall(r"(\w+):\s*start = \$([0-9A-Fa-f]+)", cfg):
         p = f"{a.prefix}.{name.lower()}"

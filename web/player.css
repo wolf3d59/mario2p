@@ -1,0 +1,38 @@
+  /* the player (web/player.js): the layout of fireflyk64.github.io/fsub/nes */
+  body.playing { overflow: hidden; }
+  #play[hidden], #play [hidden] { display: none !important; }
+  #play, #play * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #play { --ar: 256/240; --padsH: 0px; position: fixed; inset: 0; z-index: 10; height: 100vh; height: 100dvh; display: flex; flex-direction: column; align-items: center; touch-action: none; overscroll-behavior: none;
+    background: #111; color: #ddd; font: 14px sans-serif; text-align: center;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  #play.tv { --ar: 2048/1680; } #play.crt { --ar: 4/3; }
+  #ptop { display: flex; gap: 8px; align-items: center; justify-content: center; width: 100%; padding: 6px; flex: none; }
+  #pmsg { flex: 1; font-size: 12px; color: #aaa; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #play button { font: bold 15px sans-serif; border-radius: 14px; border: 2px solid #666; background: #222; color: #ddd; touch-action: none; padding: 0; margin: 0; }
+  #play button.on { background: #555; border-color: #aaa; }
+  #ptop button { padding: 8px 12px; font-size: 12px; border-radius: 9px; } #pback { color: #8af; }
+  #play .scr { display: block; flex: none; image-rendering: pixelated; background: #000; aspect-ratio: var(--ar); width: min(calc(100vw - 16px), calc((100dvh - 64px - var(--padsH))*var(--ar))); margin: 4px 0; }
+  #pcrt { background: #111; image-rendering: auto; } #play.tv #pscreen { image-rendering: auto; }
+  #ppads { display: none; flex: 1; width: 100%; min-height: 0; gap: 10px; padding: 6px 10px 12px; }
+  #pstick { flex: 1.15; position: relative; border: 2px solid #555; border-radius: 18px; min-height: 90px; color: #8af; font-size: 34px; }
+  #pstick span { position: absolute; pointer-events: none; line-height: 1; opacity: .8; } #pstick span.on { color: #fff; opacity: 1; }
+  #pstick .l { left: 10px; top: 50%; transform: translateY(-50%); } #pstick .r { right: 10px; top: 50%; transform: translateY(-50%); }
+  #pstick .u { top: 8px; left: 50%; transform: translateX(-50%); } #pstick .d { bottom: 8px; left: 50%; transform: translateX(-50%); }
+  #pacts { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; min-height: 90px; }
+  #pacts button.on { filter: brightness(1.6); } #play #pbB { background: #243; border-color: #5a8; } #play #pbA { background: #422; border-color: #a55; }
+  #phelp { position: fixed; z-index: 11; top: calc(52px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(620px, calc(100vw - 16px)); max-height: calc(100dvh - 64px); overflow-y: auto; touch-action: pan-y;
+    text-align: left; background: #181818; border: 2px solid #666; border-radius: 12px; box-shadow: 0 10px 40px #000c; padding: 10px 16px 12px; line-height: 1.4; }
+  #phelp h3 { font-size: 15px; margin: 4px 0; color: #8af; } #phelp #phelpClose { float: right; font: bold 20px/1 sans-serif; width: 36px; height: 32px; }
+  #phelp table { border-spacing: 0; } #phelp td, #phelp th { padding: 3px 16px 3px 0; text-align: left; vertical-align: top; } #phelp th { color: #8af; font-size: 12px; }
+  #phelp kbd { font: bold 12px sans-serif; color: #ddd; background: #222; border: 1px solid #666; border-radius: 5px; padding: 1px 6px; } #phelp p { margin: .6em 0; } #phelp a { color: #8af; } #phelp .small { font-size: 12px; color: #999; }
+  @media (pointer: coarse) {
+    #play { --padsH: 34dvh; } #ppads { display: flex; } #pfs { display: none; }
+    #ptop { flex-wrap: wrap; gap: 5px; padding: 5px 6px 2px; } #ptop button { flex: 1 1 auto; padding: 8px 5px; font-size: 11px; border-width: 1px; border-radius: 8px; white-space: nowrap; }
+    #pmsg { order: 9; flex: 1 1 100%; min-width: 0; white-space: normal; }
+  }
+  @media (pointer: coarse) and (min-aspect-ratio: 11/10) {
+    #play { --padsH: 0px; flex-direction: row; flex-wrap: wrap; justify-content: center; align-content: flex-start; }
+    #ptop { height: 44px; flex-wrap: nowrap; } #ppads { display: contents; } #ptop #pmsg { order: 0; flex: 1 1 0; white-space: nowrap; }
+    #play .scr { order: 2; width: min(calc((100dvh - 60px)*var(--ar)), 56vw); }
+    #pstick { order: 1; height: calc(100dvh - 68px); margin: 6px; max-width: 22vw; } #pacts { order: 3; height: calc(100dvh - 68px); margin: 6px; max-width: 22vw; }
+  }
