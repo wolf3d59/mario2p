@@ -350,6 +350,64 @@ def nes_patch(rom, variant):
     hdr[5] = 2; hdr[6] = (hdr[6] & 0x0F) | 0x30
     return bytes(hdr + prg + chr0 + ram)
 
+# ---------------------------------------------------------------- Disk System image (.fds)
+FDS_SIDE_SHA1 = "383ad8e3890a95de9595f0a6087648f51177da13"      # Super Mario Brothers (Japan), the 65,500-byte disk side
+FDS_FILES = [(0x2800, 224, 2), (0x0000, 8192, 1), (0x6000, 16384, 0), (0xA000, 16384, 0)]     # load address, size, kind
+
+def fds_patch(disk, variant):
+    """the disk image with the co-op patch in its files, so the game starts patched: no script, no ACE.
+    Program sites go into the two program files and the redrawn tiles into the tile file. The code for
+    $0160-$01DF is added as a fifth file, with a stub that copies it there when the disk starts."""
+    import hashlib
+    hdr = disk[:16] if disk[:4] == b"FDS\x1a" else b""
+    side = bytearray(disk[len(hdr):len(hdr) + 65500])
+    if len(side) != 65500 or hashlib.sha1(side).hexdigest() != FDS_SIDE_SHA1:
+        raise SystemExit("this is not the expected disk image: Super Mario Brothers (Japan), one side of 65,500 bytes")
+    files, p = [], 58                                     # file headers start after the disk header and the file count
+    for addr, size, kind in FDS_FILES:
+        assert side[p] == 3 and side[p + 11] | side[p + 12] << 8 == addr and side[p + 13] | side[p + 14] << 8 == size and side[p + 15] == kind and side[p + 16] == 4
+        files.append((addr, size, p + 17)); p += 17 + size
+    assert side[57] == 4 and not any(side[p:])
+    ram = bytearray(0x80)
+    for addr, hx in load_patch({"hard": "dual"}.get(variant, variant)):
+        b = bytes.fromhex(hx)
+        if addr >= 0x6000:
+            fa, fs, fo = files[2] if addr < 0xA000 else files[3]
+            assert addr + len(b) <= fa + fs
+            side[fo + addr - fa:fo + addr - fa + len(b)] = b
+        else:
+            assert 0x160 <= addr and addr + len(b) <= 0x1E0
+            ram[addr - 0x160:addr - 0x160 + len(b)] = b
+    co = files[1][2]
+    for t in NES_TILES:                          # colour 1 -> 3, 2 -> 1, 3 -> 2
+        p0, p1 = side[co + t * 16:co + t * 16 + 8], side[co + t * 16 + 8:co + t * 16 + 16]
+        side[co + t * 16:co + t * 16 + 8] = bytes(x ^ y for x, y in zip(p0, p1)); side[co + t * 16 + 8:co + t * 16 + 16] = p0
+    # The fifth file (number 4, ID 5: loaded at start-up, as it is not above the disk's boot file code, 15) goes
+    # to $0700: a stub, then the 128 bytes. The game's reset vector, $DFFC, points at the stub. The stub copies
+    # the bytes to $0160, puts the game's own reset address back in the vector (the program is in RAM), and
+    # goes there, so a later reset starts the game directly. The BIOS cannot load a file into $0160 itself.
+    vec = files[3][2] + 0xDFFC - 0xA000; start = bytes(side[vec:vec + 2]); STUB = 0x0700
+    stub = bytes([0xA2, 0x7F,                                           #       ldx #$7F
+                  0xBD, (STUB + 24) & 255, (STUB + 24) >> 8,            # loop: lda block,x
+                  0x9D, 0x60, 0x01,                                     #       sta $0160,x
+                  0xCA, 0x10, 0xF7,                                     #       dex / bpl loop
+                  0xA9, start[0], 0x8D, 0xFC, 0xDF,                     #       lda #<Start / sta $DFFC
+                  0xA9, start[1], 0x8D, 0xFD, 0xDF,                     #       lda #>Start / sta $DFFD
+                  0x6C, 0xFC, 0xDF])                                    #       jmp ($DFFC)
+    assert len(stub) == 24
+    body = stub + ram
+    side[p:p + 17 + len(body)] = bytes([3, 4, 5]) + b"MARIO2P " + bytes([STUB & 255, STUB >> 8, len(body), 0, 0, 4]) + body
+    side[vec:vec + 2] = bytes([STUB & 255, STUB >> 8])
+    side[57] = 5
+    return bytes(hdr + side + disk[len(hdr) + 65500:])
+
+def cmd_fds(a):
+    disk = open(a.disk, "rb").read(); new = fds_patch(disk, a.variant)
+    out = a.output or f"mario2p-{a.variant}.fds"
+    open(out, "wb").write(new); print(f"wrote {out} ({len(new)} bytes)")
+    if a.ips:
+        open(a.ips, "wb").write(ips(disk, new)); print(f"wrote {a.ips}")
+
 def ips(old, new):
     out = bytearray(b"PATCH"); i = 0
     while i < len(new):
@@ -372,7 +430,7 @@ WEB_PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NES two-player patcher: co-op for Super Mario Bros.</title>
+<title>NES two-player patcher: co-op for Super Mario Bros. (cartridge and Disk System)</title>
 <style>
   :root { color-scheme: light dark; --bg: #fbfaf7; --text: #1d1f22; --muted: #5b6370; --rule: #e4e1da; --card: #f2f0ea; --link: #2e6b1f; --ok: #2e6b1f; --bad: #b3261e; }
   @media (prefers-color-scheme: dark) { :root { --bg: #131518; --text: #e6e8ec; --muted: #9aa3ad; --rule: #2a2e35; --card: #1b1e23; --link: #9fd66e; --ok: #9fd66e; --bad: #ff8a80; } }
@@ -396,13 +454,17 @@ WEB_PAGE = """<!DOCTYPE html>
 <body>
 <main>
 <h1>NES two-player patcher</h1>
-<p class="muted">Co-op for Super Mario Bros., cartridge version</p>
-<p>This page patches your own copy of <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i> so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi.</p>
-<p class="muted">Your ROM is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</p>
+<p class="muted">Co-op for Super Mario Bros., cartridge and Famicom Disk System versions</p>
+<p>This page patches your own copy of the game so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi. It takes either version:</p>
+<ul>
+<li>the cartridge ROM, <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i>, a <code>.nes</code> file;</li>
+<li>the Disk System image, <i>Super Mario Brothers (Japan)</i>, a <code>.fds</code> file. The patched disk starts in co-op by itself, with no script.</li>
+</ul>
+<p class="muted">Your file is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</p>
 
 <div class="card">
-<h2>1. Choose your ROM</h2>
-<input type="file" id="rom" accept=".nes">
+<h2>1. Choose your ROM or disk image</h2>
+<input type="file" id="rom" accept=".nes,.fds">
 <p id="status" role="status"></p>
 </div>
 
@@ -416,39 +478,40 @@ WEB_PAGE = """<!DOCTYPE html>
 
 <div class="card">
 <h2>3. Download</h2>
-<button class="primary" id="dl-rom" disabled>Patched ROM (.nes)</button>
+<button class="primary" id="dl-rom" disabled>Patched game</button>
 <button id="dl-ips" disabled>IPS patch (.ips)</button>
-<p class="muted">The patched ROM runs as it is. The IPS patch turns the same original ROM into it, for emulators and handhelds that apply patches themselves: give it the same file name as the ROM, with <code>.ips</code> in place of <code>.nes</code>.</p>
-<p class="muted">The patched ROM is mapper 3 (CNROM) with a second graphics bank, in place of mapper 0. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
+<p class="muted">The patched file runs as it is. The IPS patch turns the same original file into it, for emulators and handhelds that apply patches themselves: give it the same name as the original, with <code>.ips</code> in place of <code>.nes</code> or <code>.fds</code>.</p>
+<p class="muted">Cartridge: the patched ROM is mapper 3 (CNROM) with a second graphics bank, in place of mapper 0, and the status bar can shift for a frame when the game is busy. Disk System: you still need the Disk System BIOS, as for the original disk. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
 </div>
 </main>
 <script>
-const PRG_SHA1 = "@@SHA@@";
+const PRG_SHA1 = "@@SHA@@", FDS_SHA1 = "@@FDSSHA@@";
 const PATCHES = @@PATCHES@@;
 @@JS@@
 (function () {
   const $ = id => document.getElementById(id), status = $("status");
-  let rom = null, name = "smb";
+  let rom = null, name = "smb", kind = "nes";
   function say(text, cls) { status.textContent = text; status.className = cls || ""; }
   function ready(ok) { $("dl-rom").disabled = !ok; $("dl-ips").disabled = !ok; }
+  async function sha1(bytes) { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", bytes))).map(b => b.toString(16).padStart(2, "0")).join(""); }
   $("rom").addEventListener("change", async e => {
     rom = null; ready(false);
     const f = e.target.files[0]; if (!f) { say(""); return; }
     try {
-      const data = new Uint8Array(await f.arrayBuffer());
-      let sha = "";
-      if (data.length >= 16 + 0x8000) sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", data.subarray(16, 16 + 0x8000)))).map(b => b.toString(16).padStart(2, "0")).join("");
-      const why = checkRom(data, sha, PRG_SHA1);
+      const data = new Uint8Array(await f.arrayBuffer()); let why;
+      if (isFds(data)) { const h = fdsHeader(data); kind = "fds"; why = checkDisk(data, await sha1(data.subarray(h, h + 65500)), FDS_SHA1); }
+      else { kind = "nes"; why = checkRom(data, data.length >= 16 + 0x8000 ? await sha1(data.subarray(16, 16 + 0x8000)) : "", PRG_SHA1); }
       if (why) { say(why, "bad"); return; }
-      rom = data; name = f.name.replace(/[.]nes$/i, ""); say("This is the right ROM.", "ok"); ready(true);
+      rom = data; name = f.name.replace(/[.](nes|fds)$/i, "");
+      say(kind === "fds" ? "This is the right disk image (Disk System)." : "This is the right ROM (cartridge).", "ok"); ready(true);
     } catch (err) { say("Could not read the file: " + err.message, "bad"); }
   });
   function save(bytes, fileName) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
     a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
-  function build() { const mode = document.querySelector("input[name=mode]:checked").value; return [mode, patchRom(rom, PATCHES[mode])]; }
-  $("dl-rom").addEventListener("click", () => { const [mode, out] = build(); save(out, name + " (co-op " + mode + ").nes"); });
+  function build() { const mode = document.querySelector("input[name=mode]:checked").value; return [mode, kind === "fds" ? patchDisk(rom, PATCHES.fds[mode]) : patchRom(rom, PATCHES.nes[mode])]; }
+  $("dl-rom").addEventListener("click", () => { const [mode, out] = build(); save(out, name + " (co-op " + mode + ")." + kind); });
   $("dl-ips").addEventListener("click", () => { const [mode, out] = build(); save(makeIps(rom, out), name + " (co-op " + mode + ").ips"); });
 })();
 </script>
@@ -457,10 +520,11 @@ const PATCHES = @@PATCHES@@;
 """
 
 def cmd_web(a):
-    """web/index.html: the cartridge patcher as one self-contained page (web/patcher.js + the three patch lists)"""
+    """web/index.html: the patcher for the cartridge ROM and the disk image as one self-contained page"""
     js = open(os.path.join(ROOT, "web", "patcher.js"), encoding="utf-8").read().replace('if (typeof module !== "undefined") module.exports', 'if (false) module.exports')
-    patches = json.dumps({v: load_patch("nes-" + v) for v in ("hard", "medium", "easy")}, separators=(",", ":"))
-    page = WEB_PAGE.replace("@@SHA@@", NES_PRG_SHA1).replace("@@PATCHES@@", patches).replace("@@JS@@", js)
+    patches = json.dumps({"nes": {v: load_patch("nes-" + v) for v in ("hard", "medium", "easy")},
+                          "fds": {"hard": load_patch("dual"), "medium": load_patch("medium"), "easy": load_patch("easy")}}, separators=(",", ":"))
+    page = WEB_PAGE.replace("@@SHA@@", NES_PRG_SHA1).replace("@@FDSSHA@@", FDS_SIDE_SHA1).replace("@@PATCHES@@", patches).replace("@@JS@@", js)
     path = os.path.join(ROOT, "web", "index.html")
     open(path, "w", encoding="utf-8", newline="\n").write(page); print("wrote web/index.html")
 
@@ -493,13 +557,16 @@ def main():
             p.add_argument("--all", action="store_true", help="the whole movie, not just our part")
             p.add_argument("--csv", action="store_true")
     sub.add_parser("lua", help="regenerate lua/*.lua from dist/")
+    p = sub.add_parser("fds", help="patch your own disk image (Super Mario Brothers, Disk System) so it starts in co-op")
+    p.add_argument("disk"); p.add_argument("-v", "--variant", default="hard", choices=["hard", "medium", "easy", "flicker"])
+    p.add_argument("-o", "--output"); p.add_argument("--ips", help="also write an IPS patch (your disk image -> the co-op one)")
     sub.add_parser("web", help="regenerate web/index.html, the cartridge patcher for browsers")
     p = sub.add_parser("nes", help="patch your own cartridge ROM (Super Mario Bros.) into a co-op ROM")
     p.add_argument("rom"); p.add_argument("-v", "--variant", default="hard", choices=["hard", "medium", "easy"])
     p.add_argument("-o", "--output"); p.add_argument("--ips", help="also write an IPS patch (your ROM -> the co-op ROM)")
     p = sub.add_parser("pack", help="dist/coop-<variant>.json from ld65 output"); p.add_argument("variant"); p.add_argument("prefix")
     a = ap.parse_args()
-    return {"verify": cmd_verify, "movie": cmd_movie, "inputs": cmd_inputs, "lua": cmd_lua, "pack": cmd_pack, "nes": cmd_nes, "web": cmd_web}[a.cmd](a) or 0
+    return {"verify": cmd_verify, "movie": cmd_movie, "inputs": cmd_inputs, "lua": cmd_lua, "pack": cmd_pack, "nes": cmd_nes, "web": cmd_web, "fds": cmd_fds}[a.cmd](a) or 0
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -24,6 +24,19 @@ and the FDS BIOS.
 2. Give Player 1 and Player 2 a controller each in the input settings.
 3. Open `lua/coop-install-dual.lua`: Debug → Script Window → Open → Run.
 
+### A disk image that starts in co-op
+
+```
+python3 tools/mario2p.py fds "Super Mario Brothers (Japan).fds" -v hard -o mario2p-hard.fds
+```
+
+writes a patched copy of your own disk image: the patch is in the disk's files, so the game starts in
+co-op in any emulator with Disk System support (you still need the BIOS), with no script and no ACE.
+`-v` is `hard`, `medium`, `easy` or `flicker`; `--ips out.ips` also writes an IPS patch. The image is
+checked by SHA-1. The code for `$0160-$01DF` is added as a fifth file with a short stub at `$0700`;
+the reset vector points at the stub, which copies the code into place, puts the game's own reset
+address back and starts the game.
+
 ### Cartridge version (NES)
 
 The patch also builds for the cartridge game, *Super Mario Bros. (Japan, USA)* / *(World)*. There is
@@ -34,9 +47,9 @@ handhelds and on flash carts.
 python3 tools/mario2p.py nes "Super Mario Bros. (World).nes" -v hard -o mario2p-hard.nes
 ```
 
-The same thing in a browser, with nothing to install: open `web/index.html` (also at
-https://wolf3d59.github.io/mario2p/, served from the `gh-pages` branch), choose your ROM and download the patched ROM or an
-IPS patch. The ROM is read in the browser and not uploaded.
+The same thing in a browser, with nothing to install, for the cartridge ROM and for the disk image:
+open `web/index.html` (also at https://wolf3d59.github.io/mario2p/, served from the `gh-pages` branch),
+choose your file and download the patched one or an IPS patch. The file is read in the browser and not uploaded.
 
 `-v` is `hard`, `medium` or `easy` (see Difficulty). `--ips out.ips` also writes an IPS patch from
 your ROM to the patched one. The tool checks the ROM's program by SHA-1 and refuses anything else.
