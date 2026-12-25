@@ -33,6 +33,13 @@ if ($as) {
     & $ld -C src\coop.cfg "build\$v.o" -o "build\$v" -m "build\$v.map"; if ($LASTEXITCODE) { throw "ld65 failed" }
     Py tools\mario2p.py pack $v "build\$v"
   }
+  foreach ($v in @("hard", "medium", "easy")) {      # the cartridge builds
+    $m = if ($v -eq "medium") { 1 } elseif ($v -eq "easy") { 2 } else { 0 }
+    Remove-Item "build\nes-$v.*" -ErrorAction SilentlyContinue
+    & $as -D "DUALDRAW=1" -D "MODE=$m" -D "NES=1" -I src src\coop.s -o "build\nes-$v.o"; if ($LASTEXITCODE) { throw "ca65 failed" }
+    & $ld -C src\coop-nes.cfg "build\nes-$v.o" -o "build\nes-$v" -m "build\nes-$v.map"; if ($LASTEXITCODE) { throw "ld65 failed" }
+    Py tools\mario2p.py pack "nes-$v" "build\nes-$v"
+  }
   & $as src\loader.s -o build\loader.o; if ($LASTEXITCODE) { throw "ca65 failed" }
   & $ld -C src\loader.cfg build\loader.o -o dist\loader.bin; if ($LASTEXITCODE) { throw "ld65 failed" }
 } else {

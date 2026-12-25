@@ -322,10 +322,55 @@ def cmd_lua(a):
         print("wrote lua/" + name)
 
 
+# ---------------------------------------------------------------- cartridge (NES) version
+NES_PRG_SHA1 = "fefa1097449a3a11ebf8c6199e905996c5dc8fbd"      # Super Mario Bros. (Japan, USA) / (World): the 32 KB program
+NES_TILES = [0xE5, 0xE6, 0xEB, 0xEC, 0xED, 0xEE,  0xB8, 0xB9, 0xBA, 0xBB, 0xBC, 0xBD,
+             0x7C, 0x7D, 0xD1, 0x8C, 0xD3, 0xD2, 0x89, 0x88, 0x8B, 0x8A, 0xD5, 0xD4, 0xE3, 0xE2,  0xD6, 0xD9]
+
+def nes_patch(rom, variant):
+    """the cartridge ROM with the co-op patch. The result is a CNROM image (mapper 3) with two CHR banks:
+    bank 0 is the game's tiles (a few redrawn for Luigi's palette), bank 1 starts with the 128 bytes that
+    Boot copies to $0160 at reset."""
+    import hashlib
+    if rom[:4] != b"NES\x1a" or rom[4] != 2 or rom[5] != 1 or (rom[6] >> 4) | (rom[7] & 0xF0):
+        raise SystemExit("not the expected cartridge image: iNES, 32 KB program, 8 KB tiles, mapper 0")
+    hdr, prg, chr0 = bytearray(rom[:16]), bytearray(rom[16:16 + 0x8000]), bytearray(rom[16 + 0x8000:16 + 0xA000])
+    if hashlib.sha1(prg).hexdigest() != NES_PRG_SHA1:
+        raise SystemExit("the program in this ROM is not Super Mario Bros. (Japan, USA): SHA-1 of the 32 KB after the header differs")
+    ram = bytearray([0xFF]) * 0x2000
+    for addr, hx in load_patch("nes-" + variant):
+        b = bytes.fromhex(hx)
+        if addr >= 0x8000: prg[addr - 0x8000:addr - 0x8000 + len(b)] = b
+        else:
+            assert 0x160 <= addr and addr + len(b) <= 0x1E0
+            ram[addr - 0x160:addr - 0x160 + len(b)] = b
+    for t in NES_TILES:                          # colour 1 -> 3, 2 -> 1, 3 -> 2 (see docs/how-it-works.md)
+        p0, p1 = chr0[t * 16:t * 16 + 8], chr0[t * 16 + 8:t * 16 + 16]
+        chr0[t * 16:t * 16 + 8] = bytes(x ^ y for x, y in zip(p0, p1)); chr0[t * 16 + 8:t * 16 + 16] = p0
+    hdr[5] = 2; hdr[6] = (hdr[6] & 0x0F) | 0x30
+    return bytes(hdr + prg + chr0 + ram)
+
+def ips(old, new):
+    out = bytearray(b"PATCH"); i = 0
+    while i < len(new):
+        if i < len(old) and old[i] == new[i]: i += 1; continue
+        j = i
+        while j < len(new) and j - i < 0xFFFF and (j >= len(old) or old[j] != new[j] or (j + 6 < len(new) and any(k >= len(old) or old[k] != new[k] for k in range(j, j + 6)))): j += 1
+        assert i != 0x454F46
+        out += i.to_bytes(3, "big") + (j - i).to_bytes(2, "big") + new[i:j]; i = j
+    return bytes(out + b"EOF")
+
+def cmd_nes(a):
+    rom = open(a.rom, "rb").read(); new = nes_patch(rom, a.variant)
+    out = a.output or f"mario2p-{a.variant}.nes"
+    open(out, "wb").write(new); print(f"wrote {out} ({len(new)} bytes, mapper 3)")
+    if a.ips:
+        open(a.ips, "wb").write(ips(rom, new)); print(f"wrote {a.ips}")
+
 # ---------------------------------------------------------------- pack (build scripts)
 def cmd_pack(a):
     """collect ld65's per-area output files (<prefix>.<area>) into dist/coop-<variant>.json"""
-    cfg = open(os.path.join(ROOT, "src", "coop.cfg")).read()
+    cfg = open(os.path.join(ROOT, "src", "coop-nes.cfg" if a.variant.startswith("nes") else "coop.cfg")).read()
     out, total = [], 0
     for name, start in re.findall(r"(\w+):\s*start = \$([0-9A-Fa-f]+)", cfg):
         p = f"{a.prefix}.{name.lower()}"
@@ -351,9 +396,12 @@ def main():
             p.add_argument("--all", action="store_true", help="the whole movie, not just our part")
             p.add_argument("--csv", action="store_true")
     sub.add_parser("lua", help="regenerate lua/*.lua from dist/")
+    p = sub.add_parser("nes", help="patch your own cartridge ROM (Super Mario Bros.) into a co-op ROM")
+    p.add_argument("rom"); p.add_argument("-v", "--variant", default="hard", choices=["hard", "medium", "easy"])
+    p.add_argument("-o", "--output"); p.add_argument("--ips", help="also write an IPS patch (your ROM -> the co-op ROM)")
     p = sub.add_parser("pack", help="dist/coop-<variant>.json from ld65 output"); p.add_argument("variant"); p.add_argument("prefix")
     a = ap.parse_args()
-    return {"verify": cmd_verify, "movie": cmd_movie, "inputs": cmd_inputs, "lua": cmd_lua, "pack": cmd_pack}[a.cmd](a) or 0
+    return {"verify": cmd_verify, "movie": cmd_movie, "inputs": cmd_inputs, "lua": cmd_lua, "pack": cmd_pack, "nes": cmd_nes}[a.cmd](a) or 0
 
 if __name__ == "__main__":
     sys.exit(main())

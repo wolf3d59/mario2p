@@ -16,7 +16,15 @@
 ;
 ; Build options:  -D DUALDRAW draws both players every frame (new OAM layout below)
 
+; -D NES=1 builds for the cartridge (Super Mario Bros., NROM) in place of the Disk System game.
+; The addresses come from smb_nes.inc and coop-nes.cfg. The cartridge has no timer interrupt, so
+; the game's own NMI routine and sprite 0 split stay. Its program is ROM, so the code the disk
+; build keeps in RAM at $0160 is copied there at reset (Boot) from a second CHR bank.
+.ifdef NES
+.include "smb_nes.inc"
+.else
 .include "smb_fds.inc"
+.endif
 
 ; -D MODE=0 (hard): losing a life costs both brothers the level, as in the first release.
 ; -D MODE=1 (medium): the brother who dies sits out. The other plays on alone and both are back when the
@@ -34,16 +42,28 @@ DUALDRAW = 0
 LIFTSINK = 2
 .endif
 ; intuited from label map
+.ifdef NES
+LargePlatformBoundBox = $E273
+FBALL_BCC           = $B629     ; the BCC in ProcFireball_Bubble
+.else
 LargePlatformBoundBox = $C278
+FBALL_BCC           = $9631
+.endif
 
 ; note: $013B-$015F wiped at area load, $0160-62 survive.
 SHADOW      = $013B
                             ; $0134-$0139 hold the score and timer digits and are
                             ; not available.
 ; intuited from the FDS label map
+.ifdef NES
+UpdateTopScore      = $8F97
+VRAM_AddrTable_Low  = $805A
+VRAM_AddrTable_High = $806D
+.else
 UpdateTopScore      = $6F9D
 VRAM_AddrTable_Low  = $605F
 VRAM_AddrTable_High = $6072
+.endif
 A_Button = $80
 B_Button = $40
 Start_Button = $10
@@ -423,7 +443,7 @@ SavePrevA:
 ; Change only the branch displacement. The 6502 measures it from
 ; the instruction following BCC, at $9631 + 2.
 .segment "P_FBALL"
-        .byte ProcFireballs - ($9631 + 2)
+        .byte ProcFireballs - (FBALL_BCC + 2)
 
 ; Luigi's colours. Luigi is drawn with sprite palette 1, the palette of the green enemies. Each area type loads
 ; that palette from one of four tables. Its three colours are replaced by Luigi's own from the original game
@@ -499,6 +519,7 @@ T_BLANK     = $5DC0
 ; Start the FDS timer before doing the standard frame updates.
 ; The IRQ changes the scroll below the status bar, saving about
 ; 1,600 cycles of polling for sprite 0 on a busy frame.
+.ifndef NES
 .segment "NMI"
 Nmi:    lda #<T_SPLIT           ; low byte, $C0
         ; BIOS: the value $C0 here routes IRQs to the game's vector at $DFFE
@@ -647,6 +668,36 @@ Irq:    pha
         inc WaitSplit+1         ; the NMI routine must not end before this frame's split
 @out:   pla
         rti
+.else
+; ---- Cartridge: the game's NMI routine stays ------------------------------------------------------
+; Its "jsr MoveSpritesOffscreen" (which leaves sprite 0, the status bar's split) calls ClearMost.
+.segment "P_NMISPR"
+        .word ClearMost
+; Start's "jsr InitializeNameTables" calls Boot first.
+.segment "P_BOOT"
+        .word Boot
+; These bytes replace "PUSH BUTTON B" / "TO SELECT A WORLD", the last two lines of the ending.
+; World select still works; the two lines are no longer shown (see P_WSMSG).
+.segment "WSMSG"
+; Copy the 128 bytes of code and variables for $0160-$01DF from the start of CHR bank 1.
+; The board is CNROM: a write to ROM selects the CHR bank, and the value written must equal the
+; byte already there, so each value is stored over its own operand.
+Boot:
+@b1:    lda #$01
+        sta @b1+1               ; CHR bank 1
+        lda #$00
+        sta PPU_ADDRESS
+        sta PPU_ADDRESS         ; PPU address $0000
+        tax
+        lda PPU_DATA            ; the first read returns a stale byte
+:       lda PPU_DATA
+        sta $0160,x
+        inx
+        bpl :-                  ; 128 bytes
+@b0:    lda #$00
+        sta @b0+1               ; CHR bank 0: the game's tiles
+        jmp InitializeNameTables
+.endif
 ; The address table's low bytes for the two messages: both now point at the $00 that ends the
 ; message before them, so nothing is written to the screen.
 .segment "P_WSMSG"
@@ -656,13 +707,23 @@ Irq:    pha
 ; low address bytes of the page-4 variables, in shadow order
 P4Tab:  .byte <SprObject_X_MoveForce, <Player_YMF_Dummy, <Player_Y_MoveForce
         .byte <MaximumLeftSpeed, <MaximumRightSpeed, <Player_CollisionBits
+.ifndef NES
 .segment "P_IRQV"
         .word Irq               ; the IRQ vector at $DFFE
+.endif
 ; MoveAllSpritesOffscreen now jumps to the faster routine
 .segment "P_CLRALL"
         jmp ClearSprites
 
 .segment "TITLE"
+.ifdef NES
+; Sprite 0 stays where it is: the game's NMI routine waits for it to find the bottom of the status bar.
+ClearMost:
+        jsr ClearSprites
+        lda #$18
+        sta Sprite_Y_Position
+        rts
+.else
 Split:  lda PPU_STATUS          ; reset the PPU address latch
 SplitX: lda #$00                ; operand written by Nmi: horizontal scroll
         sta PPU_SCROLL_REG
@@ -671,6 +732,7 @@ SplitX: lda #$00                ; operand written by Nmi: horizontal scroll
 SplitC: lda #$00                ; operand written by Nmi: PPU control value
         sta PPU_CTRL_REG1
         rts
+.endif
 
 ; Moves all 64 sprites off screen, four per iteration: about 500 cycles, previously
 ; about 1,000. Sprite 0 is included because the split no longer uses it.
@@ -786,7 +848,10 @@ Died:   lsr Dead                ; (both are in again after a lost life)
         rts
 .segment "P_HOLE"               ; PlayerHole: "lda #$06 / sta GameEngineSubroutine"
         jmp Died
-Dead:   .byte 0                 ; the spare fourth byte, just before ExitCtrl's RTS
+.ifdef NES
+.segment "STK"                  ; the cartridge's program is ROM: the flag goes with the code in RAM
+.endif
+Dead:   .byte 0                 ; (disk: the spare fourth byte, just before ExitCtrl's RTS)
 .endif
 
 ; DrawMushroomIcon: there is no 1P/2P selection, so no cursor is drawn

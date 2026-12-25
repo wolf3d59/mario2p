@@ -24,6 +24,27 @@ and the FDS BIOS.
 2. Give Player 1 and Player 2 a controller each in the input settings.
 3. Open `lua/coop-install-dual.lua`: Debug → Script Window → Open → Run.
 
+### Cartridge version (NES)
+
+The patch also builds for the cartridge game, *Super Mario Bros. (Japan, USA)* / *(World)*. There is
+no script for it: the tool writes a patched copy of your own ROM, which runs in any emulator, on
+handhelds and on flash carts.
+
+```
+python3 tools/mario2p.py nes "Super Mario Bros. (World).nes" -v hard -o mario2p-hard.nes
+```
+
+`-v` is `hard`, `medium` or `easy` (see Difficulty). `--ips out.ips` also writes an IPS patch from
+your ROM to the patched one. The tool checks the ROM's program by SHA-1 and refuses anything else.
+
+Differences from the disk version:
+- The patched ROM is mapper 3 (CNROM) with a second 8 KB graphics bank, in place of mapper 0. The
+  cartridge's program is ROM, so the 128 bytes of code the disk version keeps in RAM at `$0160` are
+  stored at the start of that bank and copied to RAM at reset.
+- The game's own frame routine and sprite 0 split stay (the cartridge has no timer interrupt). On a
+  frame where the game logic runs long, the status bar is drawn shifted for that frame.
+- No ACE route. Luigi's colours, the three difficulties and world select (hard) are the same.
+
 ### Difficulty
 
 Three scripts differ only in what a lost life costs. Use one per session; to change, reload the disk first.

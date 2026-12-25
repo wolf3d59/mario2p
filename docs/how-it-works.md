@@ -29,6 +29,21 @@ Special engine states (`GameEngineSubroutine`):
 The camera can't scroll while the other player is within 24 px of the left edge. During the
 flagpole slide it catches up instead (`ScrollCheck`). Luigi uses sprite palette 1 (`PlayerAttr`).
 
+### Cartridge build (NES)
+
+`-D NES=1` assembles the same source against `smb_nes.inc` and `coop-nes.cfg`: every site is the
+same label and offset as in the disk game, at the cartridge's address. Three things differ.
+- The NMI routine is the game's own. Its `jsr MoveSpritesOffscreen` calls `ClearMost`, which
+  clears all sprites and puts sprite 0 back for the split. There is no timer interrupt.
+- The code and variables for `$0160-$01DF` cannot be patched into RAM, and the ROM has no room for
+  them. The patched ROM is CNROM: the second CHR bank starts with those 128 bytes, and `Boot`
+  (called from `Start` in place of `InitializeNameTables`, which it then jumps to) selects that
+  bank, reads them through `$2007` into RAM and selects bank 0 again.
+- `Dead` (medium, easy) is in that RAM block, not in a spare program byte.
+
+The cartridge build was checked by replaying a full co-op run made on the disk version and comparing
+RAM after every logic frame with the disk-version simulator (RAM that holds ROM addresses excepted).
+
 ### Difficulty (MODE)
 
 `-D MODE=1` (medium) and `-D MODE=2` (easy) change what a lost life costs. `PlayerHole` ends every
