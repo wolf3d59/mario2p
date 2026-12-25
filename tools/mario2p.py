@@ -449,6 +449,10 @@ WEB_PAGE = """<!DOCTYPE html>
   button:disabled { opacity: 0.45; cursor: default; }
   #status { min-height: 1.5em; font-weight: 600; } #status.ok { color: var(--ok); } #status.bad { color: var(--bad); }
   code { font-size: 0.92em; }
+  h2 { font-size: 1.25rem; margin: 40px 0 8px; }
+  ol.steps { padding-left: 1.4em; } ol.steps > li { margin: 1em 0; } ol.steps ul { margin: 6px 0; }
+  a.shot { display: block; margin: 10px 0 4px; } a.shot img { display: block; width: min(360px, 100%); height: auto; border: 1px solid var(--rule); border-radius: 6px; }
+  .ways a { font-weight: 600; }
 </style>
 </head>
 <body>
@@ -460,9 +464,10 @@ WEB_PAGE = """<!DOCTYPE html>
 <li>the cartridge ROM, <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i>, a <code>.nes</code> file;</li>
 <li>the Disk System image, <i>Super Mario Brothers (Japan)</i>, a <code>.fds</code> file. The patched disk starts in co-op by itself, with no script.</li>
 </ul>
+<p class="ways">Two ways to play: <a href="#patch">patch your game here</a> (cartridge or disk), or <a href="#lua">run a script in Mesen</a> (disk, no patching).</p>
 <p class="muted">Your file is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</p>
 
-<div class="card">
+<div class="card" id="patch">
 <h2>1. Choose your ROM or disk image</h2>
 <input type="file" id="rom" accept=".nes,.fds">
 <p id="status" role="status"></p>
@@ -483,6 +488,28 @@ WEB_PAGE = """<!DOCTYPE html>
 <p class="muted">The patched file runs as it is. The IPS patch turns the same original file into it, for emulators and handhelds that apply patches themselves: give it the same name as the original, with <code>.ips</code> in place of <code>.nes</code> or <code>.fds</code>.</p>
 <p class="muted">Cartridge: the patched ROM is mapper 3 (CNROM) with a second graphics bank, in place of mapper 0, and the status bar can shift for a frame when the game is busy. Disk System: you still need the Disk System BIOS, as for the original disk. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
 </div>
+
+<h2 id="lua">Or: no patching, with a script in Mesen</h2>
+<p>If you have the Disk System version, you can leave the disk image as it is. A short script writes the patch into the game's memory while the title screen is showing. These steps were tested with Mesen 2.1.1.</p>
+<ol class="steps">
+<li><b>Download Mesen.</b> Get Mesen 2 from <a href="https://www.mesen.ca/">mesen.ca</a>. The one page has the Windows, macOS and Linux builds.</li>
+<li><b>Have your disk image ready.</b> You need your own copy of the Famicom Disk System release of Super Mario Bros. as a <code>.fds</code> file, and the Disk System BIOS (<code>disksys.rom</code>), which Mesen asks for the first time you open a disk.</li>
+<li><b>Download the script</b> for the difficulty you want:
+<ul>
+<li><a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-hard.lua">coop-install-hard.lua</a></li>
+<li><a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-medium.lua">coop-install-medium.lua</a></li>
+<li><a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-easy.lua">coop-install-easy.lua</a></li>
+</ul>
+The difficulties are the ones described above. To change difficulty, reload the disk first.</li>
+<li><b>Plug in and configure two controllers.</b> In Mesen, open Settings, then Input, then NES. Set Port 1 and Port 2 to "NES Controller" and use Setup to map each one to a gamepad or to keys.
+<a class="shot" href="try-controllers.png"><img src="try-controllers.png" width="620" height="290" alt="Mesen's NES input settings with Port 1 and Port 2 both set to NES Controller, each with a Setup button" loading="lazy"></a></li>
+<li><b>Open the script window.</b> Load the disk, then choose Debug, then Script Window.
+<a class="shot" href="try-debug-menu.png"><img src="try-debug-menu.png" width="512" height="410" alt="Mesen's Debug menu with Script Window highlighted" loading="lazy"></a></li>
+<li><b>Load the script.</b> In the script window, click the open-folder button and pick the script you saved. The log at the bottom should say "co-op patch installed". If it doesn't, press the run button (the triangle).
+<a class="shot" href="try-script-window.png"><img src="try-script-window.png" width="600" height="500" alt="Mesen's script window with the co-op script loaded; the open and run buttons are highlighted" loading="lazy"></a></li>
+<li><b>Play.</b> Press Start on controller 1 at the title screen. Controller 1 is Mario and controller 2 is Luigi.</li>
+</ol>
+<p class="muted">The script's patch lives in memory. It survives a reset but not a power cycle or reloading the disk, so run the script again after either. How it all works: <a href="https://fireflyk64.github.io/makingmario2p/">NES Mario: How I met your brother</a>.</p>
 </main>
 <script>
 const PRG_SHA1 = "@@SHA@@", FDS_SHA1 = "@@FDSSHA@@";
