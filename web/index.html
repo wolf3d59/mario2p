@@ -48,10 +48,10 @@
 
 <div class="card">
 <h2>2. Choose a difficulty</h2>
-<label class="opt"><input type="radio" name="mode" value="hard" checked> <b>Hard</b>: when either brother loses a life, both start the level again.</label>
-<label class="opt"><input type="radio" name="mode" value="medium"> <b>Medium</b>: a brother who dies sits out and the other plays on alone. Both are back when the level is cleared.</label>
-<label class="opt"><input type="radio" name="mode" value="easy"> <b>Easy</b>: the same, and he is also back after the next pipe or vine.</label>
-<p class="muted">In medium and easy the life is lost only when the brother left alone dies too.</p>
+<label class="opt"><input type="radio" name="mode" value="easy" data-name="normal" checked> <b>Normal</b>: a brother who dies sits out and the other plays on alone. He is back after the next pipe or vine, or when the level is cleared.</label>
+<label class="opt"><input type="radio" name="mode" value="medium" data-name="hard"> <b>Hard</b>: the same, but he is only back when the level is cleared.</label>
+<label class="opt"><input type="radio" name="mode" value="hard" data-name="expert"> <b>Expert</b>: when either brother loses a life, both start the level again.</label>
+<p class="muted">In normal and hard the life is lost only when the brother left alone dies too.</p>
 </div>
 
 <div class="card">
@@ -69,9 +69,9 @@
 <li><b>Have your disk image ready.</b> You need your own copy of the Famicom Disk System release of Super Mario Bros. as a <code>.fds</code> file, and the Disk System BIOS (<code>disksys.rom</code>), which Mesen asks for the first time you open a disk.</li>
 <li><b>Download the script</b> for the difficulty you want:
 <ul>
-<li><a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-hard.lua">coop-install-hard.lua</a></li>
-<li><a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-medium.lua">coop-install-medium.lua</a></li>
-<li><a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-easy.lua">coop-install-easy.lua</a></li>
+<li><b>Normal</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-easy.lua">coop-install-easy.lua</a></li>
+<li><b>Hard</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-medium.lua">coop-install-medium.lua</a></li>
+<li><b>Expert</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-hard.lua">coop-install-hard.lua</a></li>
 </ul>
 The difficulties are the ones described above. To change difficulty, reload the disk first.</li>
 <li><b>Plug in and configure two controllers.</b> In Mesen, open Settings, then Input, then NES. Set Port 1 and Port 2 to "NES Controller" and use Setup to map each one to a gamepad or to keys.
@@ -216,7 +216,8 @@ if (false) module.exports = { checkRom, patchRom, makeIps, TILES, isFds, fdsHead
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
     a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
-  function build() { const mode = document.querySelector("input[name=mode]:checked").value; return [mode, kind === "fds" ? patchDisk(rom, PATCHES.fds[mode]) : patchRom(rom, PATCHES.nes[mode])]; }
+  // the radio's value is the build (easy, medium, hard); data-name is what the page calls it (normal, hard, expert)
+  function build() { const r = document.querySelector("input[name=mode]:checked"), mode = r.value; return [r.dataset.name, kind === "fds" ? patchDisk(rom, PATCHES.fds[mode]) : patchRom(rom, PATCHES.nes[mode])]; }
   $("dl-rom").addEventListener("click", () => { const [mode, out] = build(); save(out, name + " (co-op " + mode + ")." + kind); });
   $("dl-ips").addEventListener("click", () => { const [mode, out] = build(); save(makeIps(rom, out), name + " (co-op " + mode + ").ips"); });
 })();
