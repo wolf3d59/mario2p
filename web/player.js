@@ -51,7 +51,7 @@ const start=async(rom,name)=>{
     const p=m._malloc(rom.length); m.HEAPU8.set(rom,p);
     const okay=m._nes_load(p,rom.length); m._free(p); if(!okay) throw new Error('the emulator refused this ROM');
     fps=rom[9]&1?50.007:39375000/655171;           // the European game runs at 50 frames a second
-    emu=m; applySkin(); for(const s of seats){s.held={}; s.until={}; s.cur=-1;} last=performance.now(); acc=0; say('Press Start (Enter)',6000); requestAnimationFrame(tick);
+    emu=m; applySkin(); for(const s of seats){s.held={}; s.until={}; s.cur=-1;} luigiAt=-1e9; last=performance.now(); acc=0; say('Press Start (Enter)',6000); requestAnimationFrame(tick);
   }catch(err){console.error(err); running=false; msg.textContent='Could not start: '+err.message+'. The patched game can still be downloaded and played in any emulator.';} };
 const leave=()=>{ running=false; emu=null; box.hidden=true; showHelp(false); document.body.classList.remove('playing');
   if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); if(ac) ac.suspend().catch(()=>{}); };
@@ -60,7 +60,7 @@ addEventListener('popstate',()=>{if(!box.hidden) leave();});
 
 // ---- The players: a keyboard side each, a gamepad each; the touch pad is Mario's.
 const seats=[
-  {keys:{ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',KeyX:'A',Space:'A',Period:'A',KeyZ:'B',Comma:'B',Enter:'start',NumpadEnter:'start',ShiftRight:'select',
+  {keys:{ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'A',NumpadEnter:'A',Period:'A',ShiftRight:'B',Comma:'B',Backspace:'start',KeyP:'start',Backslash:'select',
          Numpad8:'up',Numpad2:'down',Numpad5:'down',Numpad4:'left',Numpad6:'right'}},
   {keys:{KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',KeyG:'A',KeyF:'B',Tab:'start',KeyQ:'select'}}];
 for(const s of seats) Object.assign(s,{held:{},pad:{},touch:{},until:{},cur:-1});
@@ -69,13 +69,19 @@ const press=(s,k)=>{s.until[k]=frameNo+2;};
 const apply=()=>{ if(!emu) return; seats.forEach((s,i)=>{ let b=0; const on={}; for(const c in s.held) on[s.held[c]]=1;
   for(const k of KEYS) if(on[k]||s.pad[k]||s.touch[k]||s.until[k]>frameNo) b|=1<<BIT[k];
   if(b!==s.cur){s.cur=b; emu._nes_pad(i,b);} }); };
-const seatOf=c=>seats.find(s=>c in s.keys);
+// Mario's keys are all on the right and Luigi's all on the left, for two people at one keyboard.  X, Z and Space lie
+// under Luigi's hand, so they are Mario's only while nobody has used Luigi's keys for a while.
+const SOLO={KeyX:'A',Space:'A',KeyZ:'B'}; let luigiAt=-1e9;
+const seatOf=c=>c in SOLO?seats[0]:seats.find(s=>c in s.keys);
+const onTitle=()=>{try{return emu.HEAPU8[emu._nes_ram()+0x770]===0;}catch(err){return false;}};      // (OperMode)
+const meaning=(s,c)=>c in SOLO?performance.now()-luigiAt>20000?SOLO[c]:null:/Enter$/.test(c)&&onTitle()?'start':s.keys[c];
 const showHelp=on=>{help.hidden=!on; $('phelpBtn').classList.toggle('on',on);};
 const toggleFS=()=>{try{ if(document.fullscreenElement||document.webkitFullscreenElement) (document.exitFullscreen||document.webkitExitFullscreen).call(document);
   else {const f=box.requestFullscreen||box.webkitRequestFullscreen; if(f) f.call(box); else say('No full screen here',3000);} }catch(err){}};
 addEventListener('keydown',ev=>{ if(box.hidden||ev.ctrlKey||ev.metaKey||ev.altKey) return;
   if(ev.code==='Escape'){ if(!help.hidden) showHelp(false); else back(); ev.preventDefault(); return;}
-  const s=seatOf(ev.code); if(!s) return; ev.preventDefault(); if(!ev.repeat){s.held[ev.code]=s.keys[ev.code]; press(s,s.keys[ev.code]); apply();} });
+  const s=seatOf(ev.code); if(!s) return; ev.preventDefault(); if(ev.repeat||!emu) return;
+  if(s===seats[1]) luigiAt=performance.now(); const k=meaning(s,ev.code); if(k){s.held[ev.code]=k; press(s,k); apply();} });
 addEventListener('keyup',ev=>{ const s=seatOf(ev.code); if(!s||!(ev.code in s.held)) return; ev.preventDefault(); delete s.held[ev.code]; apply();});
 addEventListener('blur',()=>{for(const s of seats) s.held={}; apply();});
 $('phelpBtn').addEventListener('click',()=>showHelp(help.hidden)); $('phelpClose').addEventListener('click',()=>showHelp(false));
@@ -213,7 +219,7 @@ const tick=now=>{ if(!running||!emu) return; requestAnimationFrame(tick);
     else { acc+=Math.max(0,dt)/1000*fps; n=Math.min(4,Math.floor(acc)); acc-=Math.floor(acc); }
     for(let i=0;i<n;i++) frame(); if(n) draw();
   }catch(err){ if(errors++<3) console.error(err); }
-  const t=performance.now()<noteUntil?note:ac&&ac.state!=='running'?'Sound is off: tap or press a key':coarse?title:'Mario: arrows, X jump, Z run · Luigi: W A S D, G jump, F run · Enter: start · Esc: back';
+  const t=performance.now()<noteUntil?note:ac&&ac.state!=='running'?'Sound is off: tap or press a key':coarse?title:'Mario: arrows, Enter jump, right Shift run · Luigi: W A S D, G jump, F run · P: pause · Esc: back';
   if(msg.textContent!==t) msg.textContent=t; };
 return {start,leave,get emu(){return emu;},get frames(){return frameNo;},get skin(){return skin;},get fps(){return fps;},get sound(){return soundOn();}};
 })();

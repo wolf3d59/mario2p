@@ -37,6 +37,7 @@
   ol.steps { padding-left: 1.4em; } ol.steps > li { margin: 1em 0; } ol.steps ul { margin: 6px 0; }
   a.shot { display: block; margin: 10px 0 4px; } a.shot img { display: block; width: min(360px, 100%); height: auto; border: 1px solid var(--rule); border-radius: 6px; }
   .ways a { font-weight: 600; }
+  .phone { display: none; } @media (pointer: coarse) { .phone { display: block; } }
   /* the player (web/player.js): the layout of fireflyk64.github.io/fsub/nes */
   body.playing { overflow: hidden; }
   #play[hidden], #play [hidden] { display: none !important; }
@@ -81,17 +82,19 @@
 <main>
 <h1>NES two-player patcher</h1>
 <p class="muted">Co-op for Super Mario Bros., cartridge and Famicom Disk System versions</p>
-<p>This page patches your own copy of the game so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi. It takes any of these:</p>
+<p>This page patches your own copy of the game so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi. <strong>You need your own ROM or disk image</strong>; there is none here. It takes any of these:</p>
 <ul>
 <li>the cartridge ROM, <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i> or <i>(Europe)</i>, a <code>.nes</code> file, which you can also play right here;</li>
 <li>the Disk System image, <i>Super Mario Brothers (Japan)</i>, a <code>.fds</code> file. The patched disk starts in co-op by itself, with no script.</li>
 </ul>
 <p class="ways">Two ways to play: <a href="#patch">patch your game here</a> (cartridge or disk) and play it here or anywhere, or <a href="#lua">run a script in Mesen</a> (disk, no patching).</p>
+<p class="ways" id="norom">If you do not have a ROM, you can play a homebrew platformer with two players: <a href="https://wolf3d59.github.io/platformer/?play=2">2 players</a> or <a href="https://wolf3d59.github.io/platformer/?play=1">1 player</a>. <span class="muted">Two reapers, a midnight city and a lot of rabbits. It takes about a minute to start.</span></p>
 <p class="muted">Your file is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</p>
 
 <div class="card" id="patch">
 <h2>1. Choose your ROM or disk image</h2>
 <div id="drop"><p>Drop the file here, or</p><input type="file" id="rom" aria-label="ROM or disk image"></div>
+<p class="muted phone">On a phone: put the file on it first (mail it to yourself, or use iCloud Drive, Google Drive or a cable), then tap the button above and pick it from Files or Downloads.</p>
 <p id="status" role="status"></p>
 <div id="go" hidden><button class="shiny" id="playBtn">&#9654;&#xFE0E; Play now, 2 players</button><p class="muted" id="playNote"></p></div>
 </div>
@@ -144,10 +147,11 @@ The difficulties are the ones described above. To change difficulty, reload the 
   <div id="phelp" hidden><button id="phelpClose" aria-label="Close">&times;</button><h3>Controls</h3>
 <table><tr><th></th><th>Mario</th><th>Luigi</th></tr>
 <tr><td>move</td><td>the arrows</td><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td></tr>
-<tr><td>jump (A)</td><td><kbd>X</kbd>, <kbd>.</kbd> or <kbd>Space</kbd></td><td><kbd>G</kbd></td></tr>
-<tr><td>run, fireball (B)</td><td><kbd>Z</kbd> or <kbd>,</kbd></td><td><kbd>F</kbd></td></tr>
-<tr><td>start, pause</td><td><kbd>Enter</kbd></td><td></td></tr></table>
-<p>Two at one keyboard: Mario on the right with the arrows, <kbd>,</kbd> and <kbd>.</kbd>, Luigi on the left. Many keyboards miss keys when several are down at once, so controllers are better: the first one connected is Mario's, the second Luigi's. With one controller, Luigi plays on the keyboard.</p>
+<tr><td>jump (A)</td><td><kbd>Enter</kbd> or <kbd>.</kbd></td><td><kbd>G</kbd></td></tr>
+<tr><td>run, fireball (B)</td><td>right <kbd>Shift</kbd> or <kbd>,</kbd></td><td><kbd>F</kbd></td></tr>
+<tr><td>start</td><td><kbd>Enter</kbd> on the title screen</td><td></td></tr>
+<tr><td>pause</td><td><kbd>P</kbd> or <kbd>Backspace</kbd></td><td><kbd>Tab</kbd></td></tr></table>
+<p>Two at one keyboard: Mario has the right side, Luigi the left. While nobody plays Luigi, <kbd>X</kbd> or <kbd>Space</kbd> also jumps and <kbd>Z</kbd> runs. Many keyboards miss keys when several are down at once, so controllers are better: the first one connected is Mario's, the second Luigi's. With one controller, Luigi plays on the keyboard.</p>
 <p>On a touch screen the pads are Mario's; Luigi needs a controller or a keyboard.</p>
 <p class="small">The emulator is <a href="https://github.com/SourMesen/Mesen" target="_blank" rel="noopener">Mesen</a> (GPL v3, <a href="https://fireflyk64.github.io/fsub/nes/MESEN-LICENSE" target="_blank" rel="noopener">licence</a>), loaded from <a href="https://fireflyk64.github.io/fsub/nes/" target="_blank" rel="noopener">FSUB on the NES</a>. Your game stays in this browser.</p></div>
 </div>
@@ -344,7 +348,7 @@ const start=async(rom,name)=>{
     const p=m._malloc(rom.length); m.HEAPU8.set(rom,p);
     const okay=m._nes_load(p,rom.length); m._free(p); if(!okay) throw new Error('the emulator refused this ROM');
     fps=rom[9]&1?50.007:39375000/655171;           // the European game runs at 50 frames a second
-    emu=m; applySkin(); for(const s of seats){s.held={}; s.until={}; s.cur=-1;} last=performance.now(); acc=0; say('Press Start (Enter)',6000); requestAnimationFrame(tick);
+    emu=m; applySkin(); for(const s of seats){s.held={}; s.until={}; s.cur=-1;} luigiAt=-1e9; last=performance.now(); acc=0; say('Press Start (Enter)',6000); requestAnimationFrame(tick);
   }catch(err){console.error(err); running=false; msg.textContent='Could not start: '+err.message+'. The patched game can still be downloaded and played in any emulator.';} };
 const leave=()=>{ running=false; emu=null; box.hidden=true; showHelp(false); document.body.classList.remove('playing');
   if(document.fullscreenElement) document.exitFullscreen().catch(()=>{}); if(ac) ac.suspend().catch(()=>{}); };
@@ -353,7 +357,7 @@ addEventListener('popstate',()=>{if(!box.hidden) leave();});
 
 // ---- The players: a keyboard side each, a gamepad each; the touch pad is Mario's.
 const seats=[
-  {keys:{ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',KeyX:'A',Space:'A',Period:'A',KeyZ:'B',Comma:'B',Enter:'start',NumpadEnter:'start',ShiftRight:'select',
+  {keys:{ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'A',NumpadEnter:'A',Period:'A',ShiftRight:'B',Comma:'B',Backspace:'start',KeyP:'start',Backslash:'select',
          Numpad8:'up',Numpad2:'down',Numpad5:'down',Numpad4:'left',Numpad6:'right'}},
   {keys:{KeyW:'up',KeyS:'down',KeyA:'left',KeyD:'right',KeyG:'A',KeyF:'B',Tab:'start',KeyQ:'select'}}];
 for(const s of seats) Object.assign(s,{held:{},pad:{},touch:{},until:{},cur:-1});
@@ -362,13 +366,19 @@ const press=(s,k)=>{s.until[k]=frameNo+2;};
 const apply=()=>{ if(!emu) return; seats.forEach((s,i)=>{ let b=0; const on={}; for(const c in s.held) on[s.held[c]]=1;
   for(const k of KEYS) if(on[k]||s.pad[k]||s.touch[k]||s.until[k]>frameNo) b|=1<<BIT[k];
   if(b!==s.cur){s.cur=b; emu._nes_pad(i,b);} }); };
-const seatOf=c=>seats.find(s=>c in s.keys);
+// Mario's keys are all on the right and Luigi's all on the left, for two people at one keyboard.  X, Z and Space lie
+// under Luigi's hand, so they are Mario's only while nobody has used Luigi's keys for a while.
+const SOLO={KeyX:'A',Space:'A',KeyZ:'B'}; let luigiAt=-1e9;
+const seatOf=c=>c in SOLO?seats[0]:seats.find(s=>c in s.keys);
+const onTitle=()=>{try{return emu.HEAPU8[emu._nes_ram()+0x770]===0;}catch(err){return false;}};      // (OperMode)
+const meaning=(s,c)=>c in SOLO?performance.now()-luigiAt>20000?SOLO[c]:null:/Enter$/.test(c)&&onTitle()?'start':s.keys[c];
 const showHelp=on=>{help.hidden=!on; $('phelpBtn').classList.toggle('on',on);};
 const toggleFS=()=>{try{ if(document.fullscreenElement||document.webkitFullscreenElement) (document.exitFullscreen||document.webkitExitFullscreen).call(document);
   else {const f=box.requestFullscreen||box.webkitRequestFullscreen; if(f) f.call(box); else say('No full screen here',3000);} }catch(err){}};
 addEventListener('keydown',ev=>{ if(box.hidden||ev.ctrlKey||ev.metaKey||ev.altKey) return;
   if(ev.code==='Escape'){ if(!help.hidden) showHelp(false); else back(); ev.preventDefault(); return;}
-  const s=seatOf(ev.code); if(!s) return; ev.preventDefault(); if(!ev.repeat){s.held[ev.code]=s.keys[ev.code]; press(s,s.keys[ev.code]); apply();} });
+  const s=seatOf(ev.code); if(!s) return; ev.preventDefault(); if(ev.repeat||!emu) return;
+  if(s===seats[1]) luigiAt=performance.now(); const k=meaning(s,ev.code); if(k){s.held[ev.code]=k; press(s,k); apply();} });
 addEventListener('keyup',ev=>{ const s=seatOf(ev.code); if(!s||!(ev.code in s.held)) return; ev.preventDefault(); delete s.held[ev.code]; apply();});
 addEventListener('blur',()=>{for(const s of seats) s.held={}; apply();});
 $('phelpBtn').addEventListener('click',()=>showHelp(help.hidden)); $('phelpClose').addEventListener('click',()=>showHelp(false));
@@ -506,7 +516,7 @@ const tick=now=>{ if(!running||!emu) return; requestAnimationFrame(tick);
     else { acc+=Math.max(0,dt)/1000*fps; n=Math.min(4,Math.floor(acc)); acc-=Math.floor(acc); }
     for(let i=0;i<n;i++) frame(); if(n) draw();
   }catch(err){ if(errors++<3) console.error(err); }
-  const t=performance.now()<noteUntil?note:ac&&ac.state!=='running'?'Sound is off: tap or press a key':coarse?title:'Mario: arrows, X jump, Z run · Luigi: W A S D, G jump, F run · Enter: start · Esc: back';
+  const t=performance.now()<noteUntil?note:ac&&ac.state!=='running'?'Sound is off: tap or press a key':coarse?title:'Mario: arrows, Enter jump, right Shift run · Luigi: W A S D, G jump, F run · P: pause · Esc: back';
   if(msg.textContent!==t) msg.textContent=t; };
 return {start,leave,get emu(){return emu;},get frames(){return frameNo;},get skin(){return skin;},get fps(){return fps;},get sound(){return soundOn();}};
 })();

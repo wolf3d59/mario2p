@@ -37,23 +37,26 @@
   ol.steps { padding-left: 1.4em; } ol.steps > li { margin: 1em 0; } ol.steps ul { margin: 6px 0; }
   a.shot { display: block; margin: 10px 0 4px; } a.shot img { display: block; width: min(360px, 100%); height: auto; border: 1px solid var(--rule); border-radius: 6px; }
   .ways a { font-weight: 600; }
+  .phone { display: none; } @media (pointer: coarse) { .phone { display: block; } }
 @@PLAYERCSS@@</style>
 </head>
 <body>
 <main>
 <h1>NES two-player patcher</h1>
 <p class="muted">Co-op for Super Mario Bros., cartridge and Famicom Disk System versions</p>
-<p>This page patches your own copy of the game so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi. It takes any of these:</p>
+<p>This page patches your own copy of the game so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi. <strong>You need your own ROM or disk image</strong>; there is none here. It takes any of these:</p>
 <ul>
 <li>the cartridge ROM, <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i> or <i>(Europe)</i>, a <code>.nes</code> file, which you can also play right here;</li>
 <li>the Disk System image, <i>Super Mario Brothers (Japan)</i>, a <code>.fds</code> file. The patched disk starts in co-op by itself, with no script.</li>
 </ul>
 <p class="ways">Two ways to play: <a href="#patch">patch your game here</a> (cartridge or disk) and play it here or anywhere, or <a href="#lua">run a script in Mesen</a> (disk, no patching).</p>
+<p class="ways" id="norom">If you do not have a ROM, you can play a homebrew platformer with two players: <a href="https://wolf3d59.github.io/platformer/?play=2">2 players</a> or <a href="https://wolf3d59.github.io/platformer/?play=1">1 player</a>. <span class="muted">Two reapers, a midnight city and a lot of rabbits. It takes about a minute to start.</span></p>
 <p class="muted">Your file is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</p>
 
 <div class="card" id="patch">
 <h2>1. Choose your ROM or disk image</h2>
 <div id="drop"><p>Drop the file here, or</p><input type="file" id="rom" aria-label="ROM or disk image"></div>
+<p class="muted phone">On a phone: put the file on it first (mail it to yourself, or use iCloud Drive, Google Drive or a cable), then tap the button above and pick it from Files or Downloads.</p>
 <p id="status" role="status"></p>
 <div id="go" hidden><button class="shiny" id="playBtn">&#9654;&#xFE0E; Play now, 2 players</button><p class="muted" id="playNote"></p></div>
 </div>
