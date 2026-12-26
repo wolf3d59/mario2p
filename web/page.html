@@ -7,77 +7,69 @@
 <style>
   :root { color-scheme: light dark; --bg: #fbfaf7; --text: #1d1f22; --muted: #5b6370; --rule: #e4e1da; --card: #f2f0ea; --link: #2e6b1f; --ok: #2e6b1f; --bad: #b3261e; --warn: #8a5a00; }
   @media (prefers-color-scheme: dark) { :root { --bg: #131518; --text: #e6e8ec; --muted: #9aa3ad; --rule: #2a2e35; --card: #1b1e23; --link: #9fd66e; --ok: #9fd66e; --bad: #ff8a80; --warn: #e2b866; } }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 64px; }
-  h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 8px; }
-  p { margin: 12px 0; } .muted { color: var(--muted); font-size: 0.93rem; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 12px 20px 10px; }
+  h1 { font-size: 1.4rem; line-height: 1.25; margin: 0 0 2px; }
+  p { margin: 6px 0; } .muted { color: var(--muted); font-size: 0.88rem; }
   a { color: var(--link); }
-  .card { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; margin: 20px 0; }
-  .card h2 { font-size: 1.05rem; margin: 0 0 8px; }
-  label.opt { display: block; padding: 6px 0; cursor: pointer; }
+  .card { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 10px 16px; margin: 10px 0; }
+  .card h2 { font-size: 1rem; margin: 0 0 4px; }
+  label.opt { display: block; padding: 0; font-size: 0.93rem; cursor: pointer; }
   label.opt b { font-weight: 600; }
   input[type=file] { font: inherit; max-width: 100%; }
   button { font: inherit; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--rule); background: var(--bg); color: var(--text); cursor: pointer; margin: 4px 8px 4px 0; }
   button.primary { background: var(--link); color: var(--bg); border-color: var(--link); font-weight: 600; }
   button:disabled { opacity: 0.45; cursor: default; }
-  #status { min-height: 1.5em; font-weight: 600; } #status.ok { color: var(--ok); } #status.bad { color: var(--bad); } #status.warn { color: var(--warn); }
-  #drop { border: 2px dashed var(--muted); border-radius: 10px; padding: 18px 16px; text-align: center; } #drop p { margin: 0 0 10px; }
+  #status { margin: 6px 0; font-weight: 600; } #status:empty { display: none; } #status.ok { color: var(--ok); } #status.bad { color: var(--bad); } #status.warn { color: var(--warn); }
+  #drop { border: 2px dashed var(--muted); border-radius: 10px; padding: 12px 16px; text-align: center; } #drop p { margin: 0 0 8px; font-size: 0.93rem; }
   body.dragging #drop { border-color: var(--link); border-style: solid; background: var(--bg); }
   #go[hidden] { display: none; }
-  #go { margin: 16px 0 4px; text-align: center; } #go p { margin: 8px 0 0; }
-  button.shiny { position: relative; overflow: hidden; display: inline-block; margin: 0; padding: 15px 34px; border: 0; border-radius: 14px; color: #fff; font-size: 1.3rem; font-weight: 800; letter-spacing: .01em; text-shadow: 0 1px 2px #0006;
+  #go { margin: 10px 0 4px; text-align: center; } #go p { margin: 6px 0 0; }
+  button.shiny { position: relative; overflow: hidden; display: inline-block; margin: 0; padding: 11px 30px; border: 0; border-radius: 14px; color: #fff; font-size: 1.3rem; font-weight: 800; letter-spacing: .01em; text-shadow: 0 1px 2px #0006;
     background: linear-gradient(180deg, #58c653, #2a8a35 55%, #1f6f2a); box-shadow: 0 4px 0 #154d1d, 0 8px 22px #1f6f2a66, inset 0 1px 0 #ffffff80; }
   button.shiny::after { content: ""; position: absolute; top: -20%; bottom: -20%; left: -45%; width: 32%; transform: skewX(-20deg); background: linear-gradient(90deg, #fff0, #ffffffa6, #fff0); animation: shine 3.2s ease-in-out infinite; }
   button.shiny:hover { filter: brightness(1.07); } button.shiny:active { transform: translateY(3px); box-shadow: 0 1px 0 #154d1d, 0 3px 10px #1f6f2a66, inset 0 1px 0 #ffffff80; }
   button.shiny:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
   @keyframes shine { 0%, 55% { left: -45%; } 90%, 100% { left: 120%; } }
   @media (prefers-reduced-motion: reduce) { button.shiny::after { animation: none; display: none; } }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .row h2, .row button { margin: 0; } .row button { padding: 6px 14px; }
   code { font-size: 0.92em; }
-  h2 { font-size: 1.25rem; margin: 40px 0 8px; }
+  h2.later { font-size: 1.15rem; margin: 36px 0 6px; }
   ol.steps { padding-left: 1.4em; } ol.steps > li { margin: 1em 0; } ol.steps ul { margin: 6px 0; }
   a.shot { display: block; margin: 10px 0 4px; } a.shot img { display: block; width: min(360px, 100%); height: auto; border: 1px solid var(--rule); border-radius: 6px; }
   .ways a { font-weight: 600; }
-  .phone { display: none; } @media (pointer: coarse) { .phone { display: block; } }
+  .fine { font-size: 0.8rem; }
+  [hidden] { display: none !important; }
+  #norom { font-size: 0.93rem; }
 @@PLAYERCSS@@</style>
 </head>
 <body>
 <main>
 <h1>NES two-player patcher</h1>
-<p class="muted">Co-op for Super Mario Bros., cartridge and Famicom Disk System versions</p>
-<p>This page patches your own copy of the game so that Mario and Luigi play at the same time. Pad 1 is Mario, pad 2 is Luigi. <strong>You need your own ROM or disk image</strong>; there is none here. It takes any of these:</p>
-<ul>
-<li>the cartridge ROM, <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i> or <i>(Europe)</i>, a <code>.nes</code> file, which you can also play right here;</li>
-<li>the Disk System image, <i>Super Mario Brothers (Japan)</i>, a <code>.fds</code> file. The patched disk starts in co-op by itself, with no script.</li>
-</ul>
-<p class="ways">Two ways to play: <a href="#patch">patch your game here</a> (cartridge or disk) and play it here or anywhere, or <a href="#lua">run a script in Mesen</a> (disk, no patching).</p>
-<p class="ways" id="norom">If you do not have a ROM, you can play a homebrew platformer with two players: <a href="https://wolf3d59.github.io/platformer/?play=2">2 players</a> or <a href="https://wolf3d59.github.io/platformer/?play=1">1 player</a>. <span class="muted">Two reapers, a midnight city and a lot of rabbits. It takes about a minute to start.</span></p>
-<p class="muted">Your file is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</p>
+<p>Co-op for Super Mario Bros., cartridge and Famicom Disk System versions</p>
+<p id="norom">No ROM? Try a homebrew platformer with <a href="https://wolf3d59.github.io/platformer/?play=2">2 players</a> or <a href="https://wolf3d59.github.io/platformer/?play=1">1 player</a>: two reapers, a midnight city. Loads in 1 minute.</p>
 
 <div class="card" id="patch">
-<h2>1. Choose your ROM or disk image</h2>
-<div id="drop"><p>Drop the file here, or</p><input type="file" id="rom" aria-label="ROM or disk image"></div>
-<p class="muted phone">On a phone: put the file on it first (mail it to yourself, or use iCloud Drive, Google Drive or a cable), then tap the button above and pick it from Files or Downloads.</p>
+<h2>1. Choose your ROM</h2>
+<div id="drop"><p>Drop the ROM, <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i> or <i>(Europe)</i>, a <code>.nes</code> or Disk System <code>.fds</code> here</p><input type="file" id="rom" aria-label="ROM or disk image"></div>
 <p id="status" role="status"></p>
-<div id="go" hidden><button class="shiny" id="playBtn">&#9654;&#xFE0E; Play now, 2 players</button><p class="muted" id="playNote"></p></div>
+<div id="go" hidden><button class="shiny" id="playBtn">&#9654;&#xFE0E; Play now, 2 players</button></div>
+<p class="fine"><i>Your file is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</i></p>
 </div>
 
 <div class="card">
 <h2>2. Choose a difficulty</h2>
-<label class="opt"><input type="radio" name="mode" value="easy" data-name="normal" checked> <b>Normal</b>: a brother who dies sits out and the other plays on alone. He is back after the next pipe or vine, or when the level is cleared.</label>
-<label class="opt"><input type="radio" name="mode" value="medium" data-name="hard"> <b>Hard</b>: the same, but he is only back when the level is cleared.</label>
-<label class="opt"><input type="radio" name="mode" value="hard" data-name="expert"> <b>Expert</b>: when either brother loses a life, both start the level again.</label>
-<p class="muted">In normal and hard the life is lost only when the brother left alone dies too.</p>
+<label class="opt"><input type="radio" name="mode" value="easy" data-name="normal" checked> <b>Normal</b>: a lost brother returns at a pipe</label>
+<label class="opt"><input type="radio" name="mode" value="medium" data-name="hard"> <b>Hard</b>: he returns at the next level</label>
+<label class="opt"><input type="radio" name="mode" value="hard" data-name="expert"> <b>Expert</b>: both start the level again</label>
 </div>
 
-<div class="card">
-<h2>3. Download it to play anywhere</h2>
-<button class="primary" id="dl-rom" disabled>Patched game</button>
-<button id="dl-ips" disabled>IPS patch (.ips)</button>
-<p class="muted">The patched file runs as it is. The IPS patch turns the same original file into it, for emulators and handhelds that apply patches themselves: give it the same name as the original, with <code>.ips</code> in place of <code>.nes</code> or <code>.fds</code>.</p>
-<p class="muted">Cartridge: the patched ROM is mapper 3 (CNROM) with a second graphics bank, in place of mapper 0, and the status bar can shift for a frame when the game is busy. Disk System: you still need the Disk System BIOS, as for the original disk. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
+<div class="card row">
+<h2>3. Or download</h2>
+<button id="dl-rom" class="primary" disabled>Patched game</button><button id="dl-ips" disabled>IPS patch</button>
 </div>
 
-<h2 id="lua">Or: no patching, with a script in Mesen</h2>
+<h2 class="later" id="lua">Or: no patching, with a script in Mesen</h2>
 <p>If you have the Disk System version, you can leave the disk image as it is. A short script writes the patch into the game's memory while the title screen is showing. These steps were tested with Mesen 2.1.1.</p>
 <ol class="steps">
 <li><b>Download Mesen.</b> Get Mesen 2 from <a href="https://www.mesen.ca/">mesen.ca</a>. The one page has the Windows, macOS and Linux builds.</li>
@@ -88,7 +80,7 @@
 <li><b>Hard</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-medium.lua">coop-install-medium.lua</a></li>
 <li><b>Expert</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/lua/coop-install-hard.lua">coop-install-hard.lua</a></li>
 </ul>
-The difficulties are the ones described above. To change difficulty, reload the disk first.</li>
+When a brother dies, he is back at the next pipe or level (normal) or at the next level (hard), or both start the level again (expert). To change difficulty, reload the disk first.</li>
 <li><b>Plug in and configure two controllers.</b> In Mesen, open Settings, then Input, then NES. Set Port 1 and Port 2 to "NES Controller" and use Setup to map each one to a gamepad or to keys.
 <a class="shot" href="try-controllers.png"><img src="try-controllers.png" width="620" height="290" alt="Mesen's NES input settings with Port 1 and Port 2 both set to NES Controller, each with a Setup button" loading="lazy"></a></li>
 <li><b>Open the script window.</b> Load the disk, then choose Debug, then Script Window.
@@ -98,6 +90,11 @@ The difficulties are the ones described above. To change difficulty, reload the 
 <li><b>Play.</b> Press Start on controller 1 at the title screen. Controller 1 is Mario and controller 2 is Luigi.</li>
 </ol>
 <p class="muted">The script's patch lives in memory. It survives a reset but not a power cycle or reloading the disk, so run the script again after either. How it all works: <a href="https://fireflyk64.github.io/makingmario2p/">NES Mario: How I met your brother</a>.</p>
+
+<h2 class="later">About the downloaded files</h2>
+<p>The patched file runs as it is. The IPS patch turns the same original file into it, for emulators and handhelds that apply patches themselves: give it the same name as the original, with <code>.ips</code> in place of <code>.nes</code> or <code>.fds</code>.</p>
+<p>A brother who is out also comes back after a vine. In normal and hard, a life is lost only when the brother left alone dies too.</p>
+<p>Cartridge: the patched ROM is mapper 3 (CNROM) with a second graphics bank, in place of mapper 0, and the status bar can shift for a frame when the game is busy. Disk System: you still need the Disk System BIOS, as for the original disk. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
 </main>
 @@PLAYERHTML@@
 <script>
@@ -113,7 +110,6 @@ const PATCHES = @@PATCHES@@;
   function show() {
     const ok = !!rom, nes = ok && kind === "nes";
     $("dl-rom").disabled = !ok || !!done; $("dl-ips").disabled = !ok || !!done || (nes && !cart.ips); $("go").hidden = !nes;
-    if (nes) $("playNote").textContent = "In " + label(done || chosen().value) + " mode. Two controllers, or both on one keyboard.";
   }
   async function open(f) {
     const mine = ++turn; rom = cart = done = null; show(); if (!f) { say(""); return; }
@@ -123,7 +119,7 @@ const PATCHES = @@PATCHES@@;
       if (isFds(data)) {
         k = "fds"; const h = fdsHeader(data), why = checkDisk(data, await sha1(data.slice(h, h + 65500)), FDS_SHA1);
         if (why) { if (mine === turn) say(why, "bad"); return; }
-        text = "This is the right disk image (Disk System). Download it below; playing in this page needs the cartridge version.";
+        text = "This is the right disk image (Disk System). Download the patched disk below.";
       } else if ((d = patchedWith(data, PATCHES))) text = "This ROM already has the co-op patch (" + label(d) + "). It is ready to play.";
       else {
         c = await findCart(data, CARTS);
