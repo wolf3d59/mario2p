@@ -103,8 +103,8 @@
 </div>
 
 <div class="card row">
-<h2>3. Or download</h2>
-<button id="dl-rom" class="primary" disabled>Patched game</button><button id="dl-ips" disabled>IPS patch</button>
+<h2>3. Play or download</h2>
+<button id="dl-rom" class="primary" disabled>Patched game</button><button id="dl-ips" disabled>IPS patch</button><button id="play2" disabled title="With the cartridge version (.nes)">&#9654;&#xFE0E; Play in browser</button>
 </div>
 
 <h2 class="later" id="lua">Or: no patching, with a script in Mesen</h2>
@@ -128,6 +128,18 @@ When a brother dies, he is back at the next pipe or level (normal) or at the nex
 <li><b>Play.</b> Press Start on controller 1 at the title screen. Controller 1 is Mario and controller 2 is Luigi.</li>
 </ol>
 <p class="muted">The script's patch lives in memory. It survives a reset but not a power cycle or reloading the disk, so run the script again after either. How it all works: <a href="https://fireflyk64.github.io/makingmario2p/">NES Mario: How I met your brother</a>.</p>
+
+<h2 class="later" id="ace">Or: the real exploit, with button presses only, in BizHawk</h2>
+<p>This one changes nothing from outside: no patched file and no script. A recorded movie of controller inputs beats the original game into running new code, and that code writes co-op into memory. Then you play.</p>
+<ol class="steps">
+<li><b>Download BizHawk 2.11.1</b> from <a href="https://github.com/TASEmulators/BizHawk/releases/tag/2.11.1">its releases page</a> (Windows or Linux). Use this version: the exploit depends on exact timing, and it does not work in Mesen.</li>
+<li><b>Have your disk image ready</b>, <i>Super Mario Brothers (Japan)</i>, a <code>.fds</code> file. In Config, Firmware, set the Famicom Disk System BIOS (<code>disksys.rom</code>).</li>
+<li><b>Download the movie</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/movies/mario2p-ace.bk2">mario2p-ace.bk2</a> (normal difficulty).</li>
+<li><b>Open the disk</b>, then set up both pads in Config, Controllers. Player 2 has no keys until you choose some.</li>
+<li><b>Play the movie</b>: File, Movie, Play Movie, and pick the <code>.bk2</code>. It takes just under 6 minutes; hold Tab to fast-forward. The game is played, resets, freezes on a garbled screen for a few seconds, goes black, and the title comes back.</li>
+<li><b>Press Start.</b> The movie is over and the pads are yours: controller 1 is Mario and controller 2 is Luigi. It lasts until you power off.</li>
+</ol>
+<p>The movie starts with the published run <a href="https://tasvideos.org/7167M">"game end glitch"</a> by threecreepio, OnehundredthCoin, HappyLee, Simplistic6502 and Kosmic, which sets up the trigger, and goes on with <a href="https://github.com/threecreepio/smb1j-ace-tc">threecreepio's loader</a> and our inputs. <a href="https://fireflyk64.github.io/makingmario2p/">How it works</a>.</p>
 
 <h2 class="later">About the downloaded files</h2>
 <p>The patched file runs as it is. The IPS patch turns the same original file into it, for emulators and handhelds that apply patches themselves: give it the same name as the original, with <code>.ips</code> in place of <code>.nes</code> or <code>.fds</code>.</p>
@@ -525,7 +537,7 @@ return {start,leave,get emu(){return emu;},get frames(){return frameNo;},get ski
   const chosen = () => document.querySelector("input[name=mode]:checked"), label = mode => document.querySelector("input[name=mode][value=" + mode + "]").dataset.name;
   function show() {
     const ok = !!rom, nes = ok && kind === "nes";
-    $("dl-rom").disabled = !ok || !!done; $("dl-ips").disabled = !ok || !!done || (nes && !cart.ips); $("go").hidden = !nes;
+    $("dl-rom").disabled = !ok || !!done; $("dl-ips").disabled = !ok || !!done || (nes && !cart.ips); $("go").hidden = $("play2").disabled = !nes; $("play2").classList.toggle("primary", nes);
   }
   async function open(f) {
     const mine = ++turn; rom = cart = done = null; show(); if (!f) { say(""); return; }
@@ -562,7 +574,7 @@ return {start,leave,get emu(){return emu;},get frames(){return frameNo;},get ski
   }
   // the radio's value is the build (easy, medium, hard); data-name is what the page calls it (normal, hard, expert)
   function build() { const r = chosen(), mode = r.value; return [r.dataset.name, done ? rom : kind === "fds" ? patchDisk(rom, PATCHES.fds[mode]) : patchRom(cart, PATCHES[cart.build][mode])]; }
-  $("playBtn").addEventListener("click", () => { const [mode, out] = build(); player.start(out, "Mario and Luigi, " + (done ? label(done) : mode) + " mode"); });
+  for (const id of ["playBtn", "play2"]) $(id).addEventListener("click", () => { const [mode, out] = build(); player.start(out, "Mario and Luigi, " + (done ? label(done) : mode) + " mode"); });
   $("dl-rom").addEventListener("click", () => { const [mode, out] = build(); save(out, name + " (co-op " + mode + ")." + kind); });
   $("dl-ips").addEventListener("click", () => { const [mode, out] = build(); save(makeIps(rom, out), name + " (co-op " + mode + ").ips"); });
 })();

@@ -162,6 +162,30 @@ def cmd_movie(a):
     print(f"{out}: {ns + nt + npay} frames = setup {ns} + trampoline {nt} + our stage and stream {npay}")
     print("Play it with $9C9D = 08 and $07FC = 01 set (see lua/bizhawk-ace-pokes.lua).")
 
+# The complete movie, from power-on. Frames 0-19406 are the TAS "game end glitch" (TASVideos 7167M, by threecreepio,
+# OnehundredthCoin, HappyLee, Simplistic6502 & Kosmic): its play leaves $07FC = 01 and $9C9D = 08, then it resets. From there on:
+# threecreepio's setup from its Start press, his trampoline, our stage and stream, and a pause until the title is back.
+TAS_FRAMES, SETUP_FROM, TITLE_WAIT = 19407, 742, 30
+BK2_ORDER = "UDLRTSBA"                       # BizHawk's column order; T is Start (its letter there is S), S is Select (s)
+def bk2_line(p1, p2):
+    pad = lambda v: "".join({"T": "S", "S": "s"}.get(c, c) if v & (1 << BUTTONS.index(c)) else "." for c in BK2_ORDER)
+    return f"|..|{pad(p1)}|{pad(p2)}|"
+
+def cmd_bk2(a):
+    """movies/mario2p-ace.bk2 for BizHawk; the TAS part is taken from --tas (7167M's .bk2) or from the movie made before"""
+    import zipfile
+    home = os.path.join(ROOT, "movies", "mario2p-ace.bk2")
+    with zipfile.ZipFile(a.tas or home) as z: parts = {n: z.read(n) for n in z.namelist()}
+    log = parts.pop("Input Log.txt").decode().replace("\r", "").split("\n"); frames = [l for l in log if l.startswith("|")][:TAS_FRAMES]
+    head = [l for l in log if l.startswith(("[Input]", "LogKey"))]
+    ours = parse_fm2(full_movie(a.variant, a.setup)[0])[SETUP_FROM:] + [(0, 0)] * TITLE_WAIT
+    text = "\n".join(head + frames + [bk2_line(*f) for f in ours] + ["[/Input]", ""])
+    out = a.output or (home if a.variant == "easy" else f"mario2p-ace-{a.variant}.bk2")
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for k, b in list(parts.items()) + [("Input Log.txt", text.encode())]:
+            i = zipfile.ZipInfo(k, (2026, 1, 1, 0, 0, 0)); i.compress_type = zipfile.ZIP_DEFLATED; z.writestr(i, b)
+    print(f"{os.path.relpath(out)}: {len(frames) + len(ours)} frames")
+
 def cmd_inputs(a):
     if a.all:
         text, (ns, nt, npay) = full_movie(a.variant, a.setup)
@@ -497,13 +521,14 @@ def main():
     p = sub.add_parser("fds", help="patch your own disk image (Super Mario Brothers, Disk System) so it starts in co-op")
     p.add_argument("disk"); p.add_argument("-v", "--variant", default="hard", choices=["hard", "medium", "easy", "flicker"])
     p.add_argument("-o", "--output"); p.add_argument("--ips", help="also write an IPS patch (your disk image -> the co-op one)")
+    p = sub.add_parser("bk2", help="rebuild movies/mario2p-ace.bk2, the complete ACE movie for BizHawk"); p.add_argument("variant", nargs="?", default="easy", choices=["easy", "medium", "dual"]); p.add_argument("-o", "--output"); p.add_argument("--tas"); p.add_argument("--setup")
     sub.add_parser("web", help="regenerate web/index.html, the cartridge patcher for browsers")
     p = sub.add_parser("nes", help="patch your own cartridge ROM (Super Mario Bros.) into a co-op ROM")
     p.add_argument("rom"); p.add_argument("-v", "--variant", default="hard", choices=["hard", "medium", "easy"])
     p.add_argument("-o", "--output"); p.add_argument("--ips", help="also write an IPS patch (your ROM -> the co-op ROM)")
     p = sub.add_parser("pack", help="dist/coop-<variant>.json from ld65 output"); p.add_argument("variant"); p.add_argument("prefix")
     a = ap.parse_args()
-    return {"verify": cmd_verify, "movie": cmd_movie, "inputs": cmd_inputs, "lua": cmd_lua, "pack": cmd_pack, "nes": cmd_nes, "web": cmd_web, "fds": cmd_fds}[a.cmd](a) or 0
+    return {"verify": cmd_verify, "movie": cmd_movie, "inputs": cmd_inputs, "lua": cmd_lua, "pack": cmd_pack, "nes": cmd_nes, "web": cmd_web, "bk2": cmd_bk2, "fds": cmd_fds}[a.cmd](a) or 0
 
 if __name__ == "__main__":
     sys.exit(main())

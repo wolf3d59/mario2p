@@ -28,7 +28,8 @@ death, they rewind a couple of seconds and try again.
 | Libretro Mesen: the stand-in trigger, then the movie's last 793 frames through the pads | all sites correct after the warm reset, `$9C9D` = `A5`, title clean, bots play 1-1 → 1-2 |
 | Desktop Mesen 0.9.9: `lua/mesen-ace-standin-dual.lua` | game reset to the title with the patch in place, then a co-op game started |
 | Desktop Mesen 0.9.9: `lua/coop-install-dual.lua` | patch written on the title, then a normal game |
-| The full movie with the real trigger | **not reproduced in Mesen** (it fires, but the trampoline is never built); needs BizHawk 2.11.1 |
+| BizHawk 2.11.1: `movies/mario2p-ace.bk2` from power-on, inputs only | patch in memory at the end (one byte differs, `$6350`, an operand the patch rewrites every frame), then Start: Mario on pad 1, Luigi on pad 2 |
+| The full movie with the real trigger, in Mesen | **not reproduced** (it fires, but the trampoline is never built); use BizHawk 2.11.1 |
 | Mesen 2 | scripts written for its API (`nesMemory`, `setInput(input, port)`) but not run there |
 
 The libretro Mesen core filters opposing directions with no option to turn that off. The tests

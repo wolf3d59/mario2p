@@ -89,31 +89,32 @@ More, including the ACE route in Mesen: [docs/mesen.md](docs/mesen.md).
 
 ## The ACE route (BizHawk)
 
-threecreepio's movies start **after** the ACE trigger. As his README says, you set `$9C9D` = `08`
-and `$07FC` = `01` yourself; the trigger's setup isn't part of his repo. With that state in place,
-these inputs install co-op:
+Controller inputs only, from power-on: no patched file, no script, no pokes.
 
-```sh
-scripts/build.sh            # Linux / macOS (Windows: scripts\build.ps1)
-# -> out/mario2p-dual.fm2: his setup inputs + his trampoline-building inputs + our stage and stream
-```
+1. Get [BizHawk 2.11.1](https://github.com/TASEmulators/BizHawk/releases/tag/2.11.1). The trigger depends on its exact
+   timing. In Config > Firmware, set the Famicom Disk System BIOS.
+2. Open your disk image, and set up both pads in Config > Controllers (player 2 has no keys by default).
+3. File > Movie > Play Movie, and pick `movies/mario2p-ace.bk2`. Tab fast-forwards.
+   It installs the easiest difficulty: normal on the patcher page, the `easy` build here.
 
-1. In BizHawk (threecreepio used 2.11.1), load your disk and open `lua/bizhawk-ace-pokes.lua` in
-   the Lua Console. It sets the two bytes as soon as the game is loaded.
-2. Play or import `out/mario2p-dual.fm2`.
-3. After the trigger you'll see a frozen, garbled screen for about 4 s while his trampoline loads
-   our 255-byte second stage. Then a black screen for about 9 s while the patch streams in. Then
-   the title comes back. Press Start for co-op.
+4. After about 5 min 48 s the title is back and the movie is over. Press Start: pad 1 is Mario, pad 2 is Luigi.
 
-The whole movie is 2172 frames (about 36 s). Our part is the last 793 frames: run
-`python3 tools/mario2p.py inputs` for a frame-by-frame list.
+What plays, in order: frames 0-19406 are the TAS ["game end glitch"](https://tasvideos.org/7167M) by threecreepio,
+OnehundredthCoin, HappyLee, Simplistic6502 & Kosmic. Its play leaves `$07FC` = `01` and `$9C9D` = `08`, then it resets the
+console. Next comes threecreepio's setup from its Start press, and his trampoline
+([smb1j-ace-tc](https://github.com/threecreepio/smb1j-ace-tc)). After the trigger there is a frozen, garbled screen for
+about 4 s while the trampoline loads our 255-byte second stage, then a black screen for about 9 s while the patch
+streams in, then the title.
+
+`python3 tools/mario2p.py bk2` rebuilds the movie from `dist/` (`bk2 medium` or `bk2 dual` writes one for another build); `python3 tools/mario2p.py inputs` lists our part
+frame by frame. `scripts/build.sh` still writes the short `out/mario2p-dual.fm2`, which starts after the TAS and needs
+`lua/bizhawk-ace-pokes.lua` to set those two bytes.
 
 The whole game has been finished by two (simulated) players in one run, with controller input only:
 all 32 levels, no deaths, both with the princess at the end. See [docs/testing.md](docs/testing.md).
 
-Status of the delivery: the second stage, stream and restart are verified in Mesen 0.9.9 and in a libretro build
-of Mesen, with the controllers driving them. The trigger itself fires only with BizHawk's timing,
-so the complete movie still needs a run in BizHawk. See [docs/testing.md](docs/testing.md).
+The movie was tested in BizHawk 2.11.1 from power-on: at its end the whole patch is in memory, and a game started from the
+title has both brothers in it, each on his own pad. The trigger does not fire in Mesen. See [docs/testing.md](docs/testing.md).
 
 ## What's here
 
@@ -125,6 +126,7 @@ so the complete movie still needs a run in BizHawk. See [docs/testing.md](docs/t
 | `dist/` | prebuilt outputs: `coop-<variant>.json` patch lists (`[address, hex]`), `loader.bin` |
 | `lua/coop-install-*.lua` | install the patch without ACE (Mesen 0.9 / 2) |
 | `lua/mesen-ace-standin-*.lua` | stand in for the trigger in Mesen, then deliver through the controllers like the movie |
+| `movies/mario2p-ace.bk2` | the complete ACE movie for BizHawk, inputs only |
 | `lua/bizhawk-ace-pokes.lua` | the `$9C9D`/`$07FC` setup threecreepio's movies expect, for BizHawk |
 | `tools/mario2p.py` | check your disk, write the `.fm2`, print the button sequence, regenerate the Lua (Python 3, standard library only) |
 | `scripts/build.sh`, `scripts/build.ps1` | build everything on Linux/macOS or Windows. They use cc65 when installed, else the prebuilt `dist/` |
