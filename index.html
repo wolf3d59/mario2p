@@ -129,10 +129,10 @@ When a brother dies, he is back at the next pipe or level (normal) or at the nex
 </ol>
 <p class="muted">The script's patch lives in memory. It survives a reset but not a power cycle or reloading the disk, so run the script again after either. How it all works: <a href="https://fireflyk64.github.io/makingmario2p/">NES Mario: How I met your brother</a>.</p>
 
-<h2 class="later" id="ace">Or: the real exploit, with button presses only, in BizHawk</h2>
-<p>This one changes nothing from outside: no patched file and no script. A recorded movie of controller inputs beats the original game into running new code, and that code writes co-op into memory. Then you play.</p>
+<h2 class="later" id="ace">Or: the real ACE, with button presses only, in BizHawk</h2>
+<p>This one changes nothing from outside: no patched file and no script. ACE is arbitrary code execution: a recorded movie of controller inputs gets the original game to run new code, and that code writes co-op into memory. Then you play.</p>
 <ol class="steps">
-<li><b>Download BizHawk 2.11.1</b> from <a href="https://github.com/TASEmulators/BizHawk/releases/tag/2.11.1">its releases page</a> (Windows or Linux). Use this version: the exploit depends on exact timing, and it does not work in Mesen.</li>
+<li><b>Download BizHawk 2.11.1</b> from <a href="https://github.com/TASEmulators/BizHawk/releases/tag/2.11.1">its releases page</a> (Windows or Linux). Use this version: the ACE depends on exact timing, and it does not work in Mesen.</li>
 <li><b>Have your disk image ready</b>, <i>Super Mario Brothers (Japan)</i>, a <code>.fds</code> file. In Config, Firmware, set the Famicom Disk System BIOS (<code>disksys.rom</code>).</li>
 <li><b>Download the movie</b>: <a href="https://github.com/wolf3d59/mario2p/raw/main/movies/mario2p-ace.bk2">mario2p-ace.bk2</a> (normal difficulty).</li>
 <li><b>Open the disk</b>, then set up both pads in Config, Controllers. Player 2 has no keys until you choose some.</li>
