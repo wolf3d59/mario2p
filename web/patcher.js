@@ -39,25 +39,26 @@ async function findCart(data, carts) {
   return { build: c.build, prg, chr: data.slice(tiles.o, tiles.o + 0x2000), exact, blocks: n, name: c.name, ips: off === 16 && tiles.o === 16 + 0x8000 };
 }
 
-// Which co-op build a file already has, or null.
+// Which co-op build a file already has, "old" for one made by an earlier version of this page, or null.
 function patchedWith(data, patches) {
+  if (data.length === 16 + 0xC000 && data[5] === 2 && data[6] === 0x31) return "old";
   for (const build of ["nes", "pal"]) for (const mode of ["easy", "medium", "hard"])
-    if (data.length === 16 + 0xC000 && patches[build][mode].every(([a, hx]) => { const o = a >= 0x8000 ? 16 + a - 0x8000 : 16 + 0xA000 + a - 0x160, b = hexBytes(hx); return b.every((v, i) => data[o + i] === v); })) return mode;
+    if (data.length === 16 + 0xC000 && patches[build][mode].every(([a, hx]) => { const o = a >= 0x8000 ? 16 + a - 0x8000 : 16 + 0xA000 + a - 0x6000, b = hexBytes(hx); return b.every((v, i) => data[o + i] === v); })) return mode;
   return null;
 }
 
-// The co-op ROM: mapper 3 with two tile banks. Bank 0 is the game's tiles with a few redrawn for Luigi's
-// palette; bank 1 starts with the 128 bytes that the patch copies to $0160 at reset.
+// The co-op ROM: an MMC3 board (mapper 4) with 16 KB of tile ROM. The first half is the game's tiles with a few
+// redrawn for Luigi's palette; the second starts with the new code, copied to the board's RAM at $6000 at reset.
 function patchRom(cart, patch) {
   const out = new Uint8Array(16 + 0x8000 + 0x4000).fill(0xFF);
-  // a clean header: 2 program banks, 2 tile banks, mapper 3, vertical mirroring; byte 9 = 1 for the European game
-  out.set([0x4E, 0x45, 0x53, 0x1A, 2, 2, 0x31, 0, 0, cart.build === "pal" ? 1 : 0, 0, 0, 0, 0, 0, 0], 0);
+  // a clean header: 2 program banks, 2 tile banks, mapper 4, vertical mirroring, 8 KB of RAM; byte 9 = 1 for the European game
+  out.set([0x4E, 0x45, 0x53, 0x1A, 2, 2, 0x41, 0, 1, cart.build === "pal" ? 1 : 0, 0, 0, 0, 0, 0, 0], 0);
   const prg = 16, chr0 = 16 + 0x8000, chr1 = 16 + 0xA000;
   out.set(cart.prg, prg); out.set(cart.chr, chr0);
   for (const [addr, hx] of patch) {
     const b = hexBytes(hx);
     if (addr >= 0x8000) out.set(b, prg + addr - 0x8000);
-    else { if (addr < 0x160 || addr + b.length > 0x1E0) throw new Error("patch site outside $0160-$01DF"); out.set(b, chr1 + addr - 0x160); }
+    else { if (addr < 0x6000 || addr + b.length > 0x7000) throw new Error("patch site outside $6000-$6FFF"); out.set(b, chr1 + addr - 0x6000); }
   }
   for (const t of TILES) {                       // colour 1 -> 3, 2 -> 1, 3 -> 2
     const o = chr0 + t * 16, p0 = out.slice(o, o + 8), p1 = out.slice(o + 8, o + 16);

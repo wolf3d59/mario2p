@@ -4,7 +4,7 @@ Mario and Luigi on screen at the same time, in the original *Super Mario Brother
 release. Each player has a controller and their own size and fire power. Neither can scroll the
 other off the screen, and if either dies, both lose the life.
 
-The patch is 1,052 bytes of 6502 code and data at 40 places in the game's RAM. It can go in two
+The patch is 1,248 bytes of 6502 code and data at 43 places in the game's RAM. It can go in two
 ways:
 
 - **With arbitrary code execution (ACE), using only controller input.** This builds on
@@ -58,11 +58,12 @@ not matter. It knows the two official programs and one modified copy that circul
 changes it undoes; any other modified copy is patched with a warning if at least 90 of its 128 blocks match.
 
 Differences from the disk version:
-- The patched ROM is mapper 3 (CNROM) with a second 8 KB graphics bank, in place of mapper 0. The
-  cartridge's program is ROM, so the 128 bytes of code the disk version keeps in RAM at `$0160` are
-  stored at the start of that bank and copied to RAM at reset.
-- The game's own frame routine and sprite 0 split stay (the cartridge has no timer interrupt). On a
-  frame where the game logic runs long, the status bar is drawn shifted for that frame.
+- The patched ROM is mapper 4 (MMC3) with 8 KB of RAM on the board, in place of mapper 0. The program ROM
+  has no room for the new code, so it is stored in a second 8 KB of tile ROM and copied to the board's RAM
+  at reset.
+- The status bar is split by the board's scanline interrupt, where the disk version uses the disk timer.
+- Files made before 2026-12-26 were mapper 3 and dropped up to half the frames in busy places (the lifts of 1-2).
+  Patch your original ROM again to get the new version; an old patched file cannot be updated.
 - No ACE route. Luigi's colours, the three difficulties and world select (hard) are the same.
 - The European game has the same code at every place the patch touches, some of it at other addresses. Its
   builds use `smb_pal.inc` and `coop-pal.cfg`; the patched header says PAL, and it runs at 50 frames a second.
@@ -138,7 +139,7 @@ title has both brothers in it, each on his own pad. The trigger does not fire in
 ```sh
 python3 tools/mario2p.py verify "Super Mario Brothers (Japan).fds"  # right disk?
 python3 tools/mario2p.py movie -v dual -o mario2p-dual.fm2           # full input movie
-python3 tools/mario2p.py inputs              # our 793 frames: buttons per pad, hex, names
+python3 tools/mario2p.py inputs              # our 943 frames: buttons per pad, hex, names
 python3 tools/mario2p.py inputs --all --csv  # the whole movie as CSV
 python3 tools/mario2p.py lua                 # regenerate lua/ from dist/
 ```
@@ -167,7 +168,8 @@ file from his repository at the same commit.
   landing works too.
 - The maze castles (4-4, 7-4) check only one player's position at each fork. If you split up, it
   may send both of you back.
-- A few very busy moments still slow down: about 1% of frames, up to 4% in 6-4 (the original: none).
+- A few very busy moments still slow down: 0.2% of frames on the disk version, 0.1% on the cartridge, up to
+  2% in the castles 5-4 and 6-4 (the original: none).
 - Small castle elevators and warp zones haven't been tested.
 - Doing the ACE by hand is still unsolved. threecreepio's trampoline-building inputs change every
   frame, so they need a TAS.

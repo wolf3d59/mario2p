@@ -12,8 +12,8 @@ keeping a **shadow copy** of all of them and running the player code twice per f
 
 1. **Pass 1:** the game's own `GameRoutines` for the live player, then the large-lift collision
    check for that player (`Pass1` / `PlatLoop` in `src/coop.s`).
-2. **Swap:** exchange live and shadow variables (`Exchange`, 39 values, shadow at
-   `$013B-$0162`), swap the two pads, toggle `Live` (`$0163`).
+2. **Swap:** exchange live and shadow variables (`Exchange`, 41 values, shadow at
+   `$013A-$0162`), swap the two pads, toggle `Live` (`$0163`).
 3. **Pass 2:** `GameRoutines` for the other player, then the rest of `GameEngine` (enemies,
    items, lifts, scrolling) as normal. The enemy code sees whoever is live after the swap. That
    alternates every frame, so both players get hit, stomp, collect and ride.
@@ -33,15 +33,19 @@ flagpole slide it catches up instead (`ScrollCheck`). Luigi uses sprite palette 
 
 `-D NES=1` assembles the same source against `smb_nes.inc` and `coop-nes.cfg`: every site is the
 same label and offset as in the disk game, at the cartridge's address. Three things differ.
-- The NMI routine is the game's own. Its `jsr MoveSpritesOffscreen` calls `ClearMost`, which
-  clears all sprites and puts sprite 0 back for the split. There is no timer interrupt.
-- The code and variables for `$0160-$01DF` cannot be patched into RAM, and the ROM has no room for
-  them. The patched ROM is CNROM: the second CHR bank starts with those 128 bytes, and `Boot`
-  (called from `Start` in place of `InitializeNameTables`, which it then jumps to) selects that
-  bank, reads them through `$2007` into RAM and selects bank 0 again.
-- `Dead` (medium, easy) is in that RAM block, not in a spare program byte.
+- The program is ROM and has no room for the new code. The patched ROM is MMC3 (mapper 4) with 8 KB of
+  RAM at `$6000`. The code is stored in the second 8 KB of CHR; `Boot` (called from `Start`) maps it,
+  reads it through `$2007` into that RAM and maps the game's tiles again. With 4 KB to spare, the swap,
+  the sprite clearing and a few of the game's busiest routines are unrolled there.
+- The status bar split comes from MMC3's scanline interrupt (`Nmi`, `Irq`), where the disk version uses
+  the disk timer. The game's own code waits for sprite 0, about 2,100 idle cycles in every long frame.
+- `Live`, `Dead` and the shadow's size and power are the only variables at `$0160`.
 
-The cartridge build was checked by replaying a full co-op run made on the disk version and comparing
+A first cartridge build (until 2026-12-26) was CNROM, with the game's own sprite 0 wait. It was late on
+7.7% of all frames in a full run and on almost half of them at the lifts of 1-2: the game skipped a beat
+each time, so jumps came out uneven.
+
+The first cartridge build was checked by replaying a full co-op run made on the disk version and comparing
 RAM after every logic frame with the disk-version simulator (RAM that holds ROM addresses excepted).
 
 ### Difficulty (MODE)
@@ -60,7 +64,7 @@ brother dies, which loses the life as before.
 
 Two passes of player code sometimes take longer than one frame. NMI is off while the game logic
 runs, so the next picture used to start with the playfield's scroll still set and the status bar
-was drawn shifted for that frame. The FDS timer now runs in repeat mode and gives a second
+was drawn shifted for that frame. On the disk version the FDS timer now runs in repeat mode and gives a second
 interrupt 91 cycles into the vertical blank. If the logic is still running then, it resets the
 scroll for the status bar; the timer then gives the split again. Its handler sits where the last
 two lines of the ending were ("PUSH BUTTON B" / "TO SELECT A WORLD"): they are no longer shown,
@@ -97,7 +101,7 @@ are reserved for the second player, and the game's sprite shuffler is retuned to
 
 Two players cost about 6,000 extra CPU cycles a frame, and the original game already peaks near
 27,900 of the 29,780 available. At first, co-op dropped up to 20% of frames in busy levels. Four
-changes win the time back (24 of the 32 levels now have no slow frames, the worst has 4%):
+changes won most of it back:
 
 - **The status bar.** The original spins until sprite 0 is drawn, then changes the scroll below
   the status bar: about 1,600 idle cycles in a busy frame. The Famicom Disk System has a timer
@@ -107,8 +111,13 @@ changes win the time back (24 of the 32 levels now have no slow frames, the wors
   is ~30 cycles shorter per call.
 - **Clearing the sprites** takes half as long.
 
-These change timing only: in a simulator, the versions before and after give identical memory for
-96,000 frames of random play across all levels.
+A second round (2026-12-26) added **`GetOffScreenBitsSet`** (which edges of the screen is this object
+past?): a table lookup in place of its loops, for every object, both brothers included. Replayed from 1,782
+points of a full run, late frames went from 2.4% to 0.2% on the disk version and from 7.8% to 0.1% on the
+cartridge. The worst levels are now 5-4 (disk 2.1%, cartridge 1.5%) and 6-4 (1.6%, 1.2%).
+
+These change timing only: in a simulator, the versions before and after give identical memory from all 1,400
+of those points that have no lift or fire bar on the screen (both had bugs, fixed in the same version).
 
 ## Where it hooks in
 
@@ -127,7 +136,9 @@ These change timing only: in a simulator, the versions before and after give ide
 | `jsr DoNothing1` | `$70C9` | retargeted to `DoNothing2`; frees 5 more bytes |
 | `CheckPlayerName` | `$6865` | `rts`; frees `$6866-$6886` |
 | `ExecGameLoopback` | `$A094` | a wrong turn in a maze castle sends both players back |
-| `PositionPlayerOnHPlat` | `$B61C` | `jsr HPlatCarry`: carry 2 steps (each player is carried every other frame) |
+| `XMovingPlatform`, `RightPlatform` | `$B617`, `$B64A` | `jsr HCarry`: a sideways lift also carries the other brother |
+| `FirebarCollision` | `$AE4F` | the player's own X, not that of the sprite drawn last |
+| `GetOffScreenBitsSet` | `$D1C4` | faster, same results |
 | `PlayerEnemyCollision` | `$B85A` | drop the every-other-frame check |
 | `PlayerHammerCollision` | `$B7CB` | same |
 | `ProcFireball_Bubble` | `$9632` | a player without fire skips only the throw, not fireball movement |
@@ -150,6 +161,7 @@ a stretch of the stack page the game never reaches.
 | `$6D6E-$6D81` | 20 | "THANK YOU LUIGI!" text |
 | `$679E-$67A5` | 8 | "MARIO" prefix of the 2-player TIME UP text |
 | `$C397-$C3A0` | 10 | code the original never calls |
+| `$D1C4-$D285` | 194 | the original `GetOffScreenBitsSet` and its helpers; the faster one is shorter, so `HCarry` fits too |
 
 ## Bugs worth knowing about (all fixed)
 
@@ -164,12 +176,17 @@ a stretch of the stack page the game never reaches.
   catches up during the slide.
 - **Fireballs at half speed** when the `GameEngine` player had no fire.
 - **Lifts:**
-  - Horizontal lifts carried each player at half speed.
+  - Horizontal lifts carried each player at half speed. Doubling the step was not enough: these lifts move on
+    some frames and not on others, so one brother could get every step and the other none, and they slid up to
+    60 px. Now the lift moves both on the same frame (`HCarry`).
   - On descending lifts, the pass-1 player was "falling" every other frame and lost jumps. Fixed
     by running the game's own lift check for that player, with the enemy position slot and the
     lift's box refreshed first.
   - The player is placed 2 px into the lift, because their position is one lift-step old on
     alternate checks.
+- **Fire bars hit the wrong brother.** The hit test reads the player's X from the sprite table, which still
+  held the brother drawn last. A bar touching one brother could kill the other, far away, with the first
+  one next. In a test with both near the bars, 4 of 5 of its hits were on a brother who wasn't touching it.
 - **Springboards** only gave the high bounce if A was pressed on one of the player's own frames, so
   it failed half the time.
 - **Wrong turns in the maze castles** sent back only one of the two, a thousand pixels apart.

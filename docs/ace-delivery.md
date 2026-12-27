@@ -35,7 +35,7 @@ That's 1153 setup frames plus 226 trampoline-building frames.
 reads **256** bytes, not 255. The extra byte lands at `$0400` and is ignored. His volleyball
 payload pads this frame too.
 
-**3. The patch stream, 537 frames for `dual`.** The second stage then reads two bytes per frame,
+**3. The patch stream, 687 frames for `dual`.** The second stage then reads two bytes per frame,
 pad 1 then pad 2, as records:
 
 ```
@@ -43,7 +43,7 @@ addr_lo, addr_hi, len, <len bytes>     (repeated)
 00 00                                   end
 ```
 
-`tools/mario2p.py` merges patch sites that touch. The stream is 1,073 bytes. The screen is off while it runs.
+`tools/mario2p.py` merges patch sites that touch. The stream is 1,373 bytes. The screen is off while it runs.
 
 **4. Restart.** The second stage writes `A5` back to `$9C9D`, which repairs the trigger byte, clears
 `$07FC` ("game beaten": left set, it would start the hard second quest), and jumps through `$FFFC`. The BIOS reset sees the warm-boot flag, skips loading the disk, and

@@ -17,9 +17,9 @@
 ; Build options:  -D DUALDRAW draws both players every frame (new OAM layout below)
 
 ; -D NES=1 builds for the cartridge (Super Mario Bros., NROM) in place of the Disk System game.
-; The addresses come from smb_nes.inc and coop-nes.cfg. The cartridge has no timer interrupt, so
-; the game's own NMI routine and sprite 0 split stay. Its program is ROM, so the code the disk
-; build keeps in RAM at $0160 is copied there at reset (Boot) from a second CHR bank.
+; The addresses come from smb_nes.inc and coop-nes.cfg. The patched cartridge is an MMC3 board (mapper 4):
+; its scanline interrupt takes the place of the disk system's timer, and its 8 KB of RAM at $6000 hold the
+; new code, copied there at reset (Boot) from a second 8 KB of tile ROM. The program ROM is full.
 ; -D PAL=1 with NES=1: the European cartridge. Its code is the same at every place the patch touches,
 ; some of it at other addresses (smb_pal.inc, coop-pal.cfg).
 .ifdef PAL
@@ -57,8 +57,8 @@ LargePlatformBoundBox = $C278
 FBALL_BCC           = $9631
 .endif
 
-; note: $013B-$015F wiped at area load, $0160-62 survive.
-SHADOW      = $013B
+; note: $013A-$015F wiped at area load, $0160-62 survive.
+SHADOW      = $013A
                             ; $0134-$0139 hold the score and timer digits and are
                             ; not available.
 ; intuited from the FDS label map
@@ -77,15 +77,15 @@ Start_Button = $10
 
 ; Shadow copy. Copies runs of adjacent variables in loops during Exchange.
 IZP    = 0                      ; 10 zero-page variables (ZpTab)
-IP4    = 10                     ;  6 page-4 variables (P4Tab)
-IP7    = 16                     ; 15: $0700-$070E, physics and animation state
+IP4    = 10                     ;  7 variables at $03A1-$04A0 (P4Tab)
+IP7    = 17                     ; 15: $0700-$070E, physics and animation state
 ; 5: $0781-$0785, the player's timers (animation, jump/swim, running, block bounce,
 ; side collision)
-ITIMER = 31
-ICROUCH = 36                    ;  1: CrouchingFlag
+ITIMER = 32
+ICROUCH = 37                    ;  1: CrouchingFlag
 ; 3: PlayerSize, Player_Pos_ForScroll, PlayerStatus. These are never cloned.
-ISIZE  = 37
-NSWAP  = 40
+ISIZE  = 38
+NSWAP  = 41
 NTIMER = 5
 IXPOS  = IZP + 6
 
@@ -148,7 +148,11 @@ LUIGI_OAM   = $28
         .byte 1, 0, 0
 ; 0 = Mario is the live player (vars are live), 1 = Luigi
 Live:   .byte 0
+.if .defined(NES) && MODE
+Dead:   .byte 0                 ; 1 = one brother sits out (Boot clears it)
+.endif
 
+.segment "STKC"
 TwoPass:
         ldx #NTIMER             ; the shadow player's timers must tick
 @tm:    lda SHADOW+ITIMER-1,x
@@ -249,14 +253,67 @@ st:     pla
         bpl lp
 .endmacro
 
+.ifdef NES
+; The cartridge build has room: one copy of the code for each variable (about 650 cycles instead of 1,300).
+.macro EACH what                ; every variable that a clone copies
+        .repeat 10, i
+        what .ident(.sprintf("ZV%d", i)), SHADOW+IZP+i
+        .endrepeat
+        .repeat 7, i
+        what .ident(.sprintf("PV%d", i)), SHADOW+IP4+i
+        .endrepeat
+        .repeat 15, i
+        what Player_XSpeedAbsolute+i, SHADOW+IP7+i
+        .endrepeat
+        .repeat 5, i
+        what PlayerAnimTimer+i, SHADOW+ITIMER+i
+        .endrepeat
+.endmacro
+.macro SWAP1 live, sh
+        lda live
+        ldy sh
+        sty live
+        sta sh
+.endmacro
+.macro COPY1 live, sh
+        lda live
+        sta sh
+.endmacro
+ZV0 = PreviousA_B_Buttons       ; the same order as ZpTab and P4Tab
+ZV1 = Player_State
+ZV2 = PlayerFacingDir
+ZV3 = Player_MovingDir
+ZV4 = Player_X_Speed
+ZV5 = Player_PageLoc
+ZV6 = Player_X_Position
+ZV7 = Player_Y_Speed
+ZV8 = Player_Y_HighPos
+ZV9 = Player_Y_Position
+PV0 = SprObject_X_MoveForce
+PV1 = Player_YMF_Dummy
+PV2 = Player_Y_MoveForce
+PV3 = MaximumLeftSpeed
+PV4 = MaximumRightSpeed
+PV5 = Player_CollisionBits
+PV6 = Platform_X_Scroll
+Exchange:
+        EACH SWAP1
+        SWAP1 CrouchingFlag, SHADOW+ICROUCH
+        SWAP1 PlayerSize, SHADOW+ISIZE
+        SWAP1 PlayerSize+1, SHADOW+ISIZE+1
+        SWAP1 PlayerSize+2, SHADOW+ISIZE+2
+        rts
+Clone:  EACH COPY1
+        rts
+.else
 Exchange:                       ; Swapping live and shadow requires ~1,300 cycles
         clv                     ; V=0 selects exchange
-; V = 1 copies 36 bytes to SHADOW without changing the live player.
+; V = 1 copies 37 bytes to SHADOW without changing the live player.
 Clone:
         SWAPRUN Player_XSpeedAbsolute, SHADOW+IP7, 15
         SWAPRUN PlayerAnimTimer, SHADOW+ITIMER, 5
         SWAPTAB ZpTab, $0000, SHADOW+IZP, 10
-        SWAPTAB P4Tab, $0400, SHADOW+IP4, 6
+        SWAPTAB P4Tab, P4Base, SHADOW+IP4, 7
         ; Skip crouch, size, scroll position and power status on a clone.
         bvs :+
         ldx CrouchingFlag       ; exchange CrouchingFlag
@@ -276,6 +333,7 @@ Clone:
 .endif
         bpl @sz
 :       rts
+.endif
 
 ; Return the single-player result with carry set. The brothers share
 ; one turn, so no saved player needs to be brought back into play.
@@ -313,7 +371,7 @@ ScrollCheck:
 @lock:  lda ScrollLock
         rts
 
-.segment "STK"
+.segment "STKC"
 ScrollNormal:
         lda SHADOW+IXPOS        ; the shadow player's X position
         sec
@@ -358,7 +416,7 @@ LiftCheck:
         jsr LargePlatformBoundBox
         jmp LargePlatformCollision
 
-.segment "TRANS"
+.segment "OLDSPR"               ; Occupies the former MoveSpritesOffscreen loop.
 ; On alternate checks the lift is one step ahead of the player.
 ; Leave LIFTSINK pixels of overlap to cover a 1-2 pixel descent.
 ; PositionPlayerOnVPlat resets Y to the surface on each contact,
@@ -368,6 +426,7 @@ PosOnLift:
         .repeat LIFTSINK
         inc Player_Y_Position
         .endrepeat
+        stx OtherLift           ; for HCarry
         rts
 
 ; Occupies the body of CheckPlayerName (the status-bar name swap), which is unused.
@@ -390,7 +449,7 @@ PlatLoop:
         bne @nx
         ; position the player on the platform. rts returns to the caller of Pass1,
         ; not to Pass1 itself
-        jsr PosOnLift
+        jmp PosOnLift
 @nx:    dex
         bpl PlatLoop
         rts
@@ -399,18 +458,39 @@ PlatLoop:
         ; CheckPlayerName returns immediately, to preserve that call site
         rts
 
-; PositionPlayerOnHPlat applies $00 only on alternate frames.
-; Double it, then restore A and carry for the original ADC $00.
-; ASL changes carry, so CLC must follow the shift.
-.segment "OLDSPR"               ; Occupies the former MoveSpritesOffscreen loop.
-HPlatCarry:
-        asl $00                 ; double the platform's movement for this frame
-        lda Player_X_Position
-        clc
+; A lift that moves sideways carries the player who is live when it moves, which is each brother only on
+; every other frame. A lift does not move the same distance on every frame, so the two slid along it, in
+; opposite directions. XMovingPlatform and RightPlatform load the collision flag through this routine: it
+; moves the other brother by the same amount if he stands on this lift (found in his pass 1).
+; $00 = this frame's movement. It is also his Platform_X_Scroll, which the camera follows in his next pass.
+.segment "HCARRY"
+HCarry: cpx OtherLift
+        bne :++
+        ldy #$00
+        lda $00
+        sta SHADOW+IP4+6
+        bpl :+
+        dey                     ; Y = the high byte: $00 or $FF
+:       clc
+        adc SHADOW+IXPOS
+        sta SHADOW+IXPOS
+        tya
+        adc SHADOW+IXPOS-1      ; his Player_PageLoc
+        sta SHADOW+IXPOS-1
+        sec
+        ror OtherLift           ; done for this frame
+:       lda PlatformCollisionFlag,x
         rts
+.segment "P_XMP"                ; XMovingPlatform and RightPlatform: "lda PlatformCollisionFlag,x"
+        jsr HCarry
+.segment "P_RPL"
+        jsr HCarry
 
-.segment "P_HPLAT"
-        jsr HPlatCarry
+; The fire bars' hit test took the player's X from his first sprite, as drawn at the end of the last frame:
+; that was the other brother. It used one brother's X with the other's Y. Use the live player's own X.
+.segment "P_FBAR"               ; FirebarCollision: the operand of "lda Sprite_X_Position+4"
+        .word Player_Rel_XPos
+
 ; "jsr DoNothing1" is redirected to DoNothing2, which is equivalent. This frees
 ; $72B4-$72B8.
 .segment "P_DN1"
@@ -480,7 +560,7 @@ SavePrevA:
         .byte $02, $02, $02
 
 ; PlayerAttr selects sprite palette 1 for Luigi (Live = 1).
-.segment "OLDSPR"
+.segment "TRANS"
 PlayerAttr:
         lda Player_SprAttrib
         ; Set palette bit 0 for Luigi. Mario leaves it unchanged.
@@ -488,7 +568,7 @@ PlayerAttr:
         rts
 
 .if DUALDRAW
-.segment "STK"
+.segment "STKC"
 ; Draw pass 1 in the reserved entries before the exchange.
 ; Restore offset $04 for the normal draw in GameEngine.
 DrawOther:
@@ -510,6 +590,7 @@ DrawOther:
 ; Write the 16-bit reload value at $4020-$4021. Bit 1 of $4022
 ; starts the timer. Read $4030 to acknowledge the interrupt.
 FDS_TIMER   = $4020
+; (The cartridge build has the same two interrupts from the MMC3's scanline counter; see MMC3 below.)
 ; The timer runs in repeat mode and can interrupt twice a frame: at the bottom of the status bar (the
 ; split), and 91 cycles into the next vertical blank. Normally the NMI routine restarts the timer before
 ; the second one. When the game logic overruns the frame, NMI is off and the second one does come: it
@@ -526,8 +607,22 @@ T_BLANK     = $5DC0
 ; Start the FDS timer before doing the standard frame updates.
 ; The IRQ changes the scroll below the status bar, saving about
 ; 1,600 cycles of polling for sprite 0 on a busy frame.
-.ifndef NES
+; The cartridge's interrupts come at the end of a scanline. Split: after line 30, so that the new scroll
+; holds from line 32 (line 31, the last one of the status bar, is blank). Blank: after line 239, the last one.
+M_SPLIT     = 31                ; scanlines from the one before the picture
+M_BLANK     = 208               ; and on from the split
+MMC3_SELECT  = $8000
+MMC3_BANK    = $8001
+MMC3_MIRROR  = $A000
+MMC3_RAM     = $A001
+MMC3_LATCH   = $C000
+MMC3_RELOAD  = $C001
+MMC3_IRQOFF  = $E000            ; also acknowledges the interrupt
+MMC3_IRQON   = $E001
 .segment "NMI"
+.ifdef NES
+Nmi:    sta MMC3_IRQOFF         ; the counter is set below, after the PPU's address has stopped changing
+.else
 Nmi:    lda #<T_SPLIT           ; low byte, $C0
         ; BIOS: the value $C0 here routes IRQs to the game's vector at $DFFE
         sta $0101
@@ -540,6 +635,7 @@ Nmi:    lda #<T_SPLIT           ; low byte, $C0
         ; A blank interrupt still pending from the last count is taken after the next instruction,
         ; before WaitSplit's operand is set, so it cannot leave that operand wrong.
         cli
+.endif
         lda Sprite0HitDetectFlag
         ; Record a pending split only when the timer is armed.
         sta WaitSplit+1
@@ -586,6 +682,24 @@ Nmi:    lda #<T_SPLIT           ; low byte, $C0
         sta VRAM_Buffer_AddrCtrl
         lda Mirror_PPU_CTRL_REG2
         sta PPU_CTRL_REG2       ; restore the display settings
+.ifdef NES
+        ; The counter counts rises of PPU address bit 12. Leave the bit high until the picture starts, or the
+        ; first line would count twice (on hardware and in exact emulators only).
+        lda #$10
+        sta PPU_ADDRESS
+        lda #$00
+        sta PPU_ADDRESS
+        jsr InitScroll          ; and the scroll is 0 again
+        lda #M_SPLIT
+        sta MMC3_LATCH
+        sta MMC3_RELOAD
+        lda #$00
+        sta IrqKind+1           ; the next interrupt is the split
+        lda Sprite0HitDetectFlag ; 1 if this screen has a status bar
+        beq :+
+        sta MMC3_IRQON
+:       cli
+.endif
         jsr SoundEngine
         jsr ReadJoypads
         jsr PauseRoutine
@@ -646,7 +760,8 @@ WaitSplit:
         sta PPU_CTRL_REG1
         rti
 
-.segment "STK"
+.ifndef NES
+.segment "STKC"
 ; A = Sprite0HitDetectFlag. 3 starts the timer in repeat mode; 0 leaves it stopped.
 Arm:    asl
         ora Sprite0HitDetectFlag
@@ -676,34 +791,96 @@ Irq:    pha
 @out:   pla
         rti
 .else
-; ---- Cartridge: the game's NMI routine stays ------------------------------------------------------
-; Its "jsr MoveSpritesOffscreen" (which leaves sprite 0, the status bar's split) calls ClearMost.
-.segment "P_NMISPR"
-        .word ClearMost
-; Start's "jsr InitializeNameTables" calls Boot first.
+; ---- Cartridge: MMC3 ------------------------------------------------------------------------------
+.segment "WSMSG"
+Irq:    pha
+IrqKind: lda #$00               ; operand: 0 = split, 1 = blank
+        bne @blank
+        jsr Split               ; apply the scroll for the playfield
+        lsr WaitSplit+1         ; the split is done (1 -> 0)
+        lda #M_BLANK
+        inc IrqKind+1
+        bne @out
+@blank: lda PPU_STATUS          ; the game logic is still running, NMI is off and the picture has just ended:
+        lda SplitC+1            ; nametable 0 and no scroll for the status bar
+        and #%11111110
+        sta PPU_CTRL_REG1
+        lda #$00
+        sta PPU_SCROLL_REG
+        sta PPU_SCROLL_REG
+        sta IrqKind+1
+        inc WaitSplit+1         ; the NMI routine must not end before this frame's split
+        lda #M_SPLIT
+@out:   sta MMC3_LATCH          ; the counter loads it on the next scanline
+        sta MMC3_IRQOFF
+        sta MMC3_IRQON
+        pla
+        rti
+
+; The board's registers are unknown at power-on, except that the last 8 KB of the program are at $E000.
+; Tile ROM: 8 KB of tiles, then the code for $6000.
+.segment "RESET"
+Reset:  sei
+        lda #$C0
+        sta $4017               ; no interrupts from the sound chip
+        ldx #$07
+:       stx MMC3_SELECT
+        lda Banks,x
+        sta MMC3_BANK
+        dex
+        bpl :-
+        lda #$80
+        sta MMC3_RAM            ; RAM at $6000 on
+        sta MMC3_IRQOFF
+        asl                     ; 0
+        sta MMC3_MIRROR         ; vertical mirroring, as on the original board
+        jmp $8000               ; Start
+Banks:  .byte 0, 2, 4, 5, 6, 7, 0, 1
+; Start's "jsr MoveAllSpritesOffscreen" calls Boot: the first use of the new code.
 .segment "P_BOOT"
         .word Boot
-; These bytes replace "PUSH BUTTON B" / "TO SELECT A WORLD", the last two lines of the ending.
-; World select still works; the two lines are no longer shown (see P_WSMSG).
-.segment "WSMSG"
-; Copy the 128 bytes of code and variables for $0160-$01DF from the start of CHR bank 1.
-; The board is CNROM: a write to ROM selects the CHR bank, and the value written must equal the
-; byte already there, so each value is stored over its own operand.
-Boot:
-@b1:    lda #$01
-        sta @b1+1               ; CHR bank 1
+.segment "BOOT"
+Boot:   lda #$08                ; the code's 4 KB in place of the first tiles
+        jsr @map
         lda #$00
         sta PPU_ADDRESS
         sta PPU_ADDRESS         ; PPU address $0000
-        tax
+        tay
+        sta $00
+        lda #$60
+        sta $01
+        ldx #$10                ; 16 pages
         lda PPU_DATA            ; the first read returns a stale byte
 :       lda PPU_DATA
-        sta $0160,x
+        sta ($00),y
+        iny
+        bne :-
+        inc $01
+        dex
+        bne :-
+        stx $01
+        inx                     ; the shadow's PlayerSize, 0, PlayerStatus; Live; Dead
+        stx SHADOW+ISIZE
+        dex
+        stx SHADOW+ISIZE+1
+        stx SHADOW+ISIZE+2
+        stx Live
+.if MODE
+        stx Dead
+.endif
+        txa
+        jsr @map                ; the tiles again
+        jmp ClearSprites
+@map:   ldx #$00                ; two 2 KB banks at PPU $0000 and $0800
+        stx MMC3_SELECT
+        sta MMC3_BANK
         inx
-        bpl :-                  ; 128 bytes
-@b0:    lda #$00
-        sta @b0+1               ; CHR bank 0: the game's tiles
-        jmp InitializeNameTables
+        stx MMC3_SELECT
+        ora #$02
+        sta MMC3_BANK
+        rts
+.segment "P_RESV"
+        .word Nmi, Reset, Irq
 .endif
 ; The address table's low bytes for the two messages: both now point at the $00 that ends the
 ; message before them, so nothing is written to the screen.
@@ -711,9 +888,11 @@ Boot:
         .byte $E3, $E3
 ; FlagBalls_Residual is an area object routine that no level uses (10 bytes).
 .segment "FLAGB"
-; low address bytes of the page-4 variables, in shadow order
-P4Tab:  .byte <SprObject_X_MoveForce, <Player_YMF_Dummy, <Player_Y_MoveForce
-        .byte <MaximumLeftSpeed, <MaximumRightSpeed, <Player_CollisionBits
+; the page-4 variables and what a lift adds to the scroll, in shadow order: offsets from P4Base
+P4Base = Platform_X_Scroll      ; $03A1
+P4Tab:  .byte SprObject_X_MoveForce-P4Base, Player_YMF_Dummy-P4Base, Player_Y_MoveForce-P4Base
+        .byte MaximumLeftSpeed-P4Base, MaximumRightSpeed-P4Base, Player_CollisionBits-P4Base, 0
+OtherLift: .byte $FF            ; the lift that the pass-1 player stands on ($80 and up: none). See HCarry
 .ifndef NES
 .segment "P_IRQV"
         .word Irq               ; the IRQ vector at $DFFE
@@ -723,14 +902,6 @@ P4Tab:  .byte <SprObject_X_MoveForce, <Player_YMF_Dummy, <Player_Y_MoveForce
         jmp ClearSprites
 
 .segment "TITLE"
-.ifdef NES
-; Sprite 0 stays where it is: the game's NMI routine waits for it to find the bottom of the status bar.
-ClearMost:
-        jsr ClearSprites
-        lda #$18
-        sta Sprite_Y_Position
-        rts
-.else
 Split:  lda PPU_STATUS          ; reset the PPU address latch
 SplitX: lda #$00                ; operand written by Nmi: horizontal scroll
         sta PPU_SCROLL_REG
@@ -739,11 +910,17 @@ SplitX: lda #$00                ; operand written by Nmi: horizontal scroll
 SplitC: lda #$00                ; operand written by Nmi: PPU control value
         sta PPU_CTRL_REG1
         rts
-.endif
 
 ; Moves all 64 sprites off screen, four per iteration: about 500 cycles, previously
-; about 1,000. Sprite 0 is included because the split no longer uses it.
+; about 1,000 (cartridge: 260). Sprite 0 is included because the split no longer uses it.
 ClearSprites:
+.ifdef NES
+        lda #$F8
+        .repeat 64, i
+        sta Sprite_Y_Position+4*i
+        .endrepeat
+        rts
+.else
         lda #$F8                ; a Y position of $F8 is below the visible picture
         ldx #$3C
 :       sta Sprite_Y_Position+$00,x
@@ -756,6 +933,7 @@ ClearSprites:
         dex
         bpl :-
         rts
+.endif
 
 ; The title screen menu, rewritten without the attract demo and without the 1P/2P
 ; selection (co-op is always active). Start, A+Start (continue) and world select
@@ -855,11 +1033,112 @@ Died:   lsr Dead                ; (both are in again after a lost life)
         rts
 .segment "P_HOLE"               ; PlayerHole: "lda #$06 / sta GameEngineSubroutine"
         jmp Died
+.ifndef NES
+Dead:   .byte 0                 ; (the spare fourth byte, just before ExitCtrl's RTS)
+.endif
+.endif
+
+; ---- Offscreen bits ----------------------------------------------------------------------------------
+; GetOffScreenBitsSet works out which 8-pixel columns and rows of an object are off the screen, some 14
+; times a frame at about 330 cycles. Almost always the answer is none: 75 cycles here. Same results.
+; X = object, Y = where to store.
 .ifdef NES
-.segment "STK"                  ; the cartridge's program is ROM: the flag goes with the code in RAM
+.segment "P_OFFB"
+        jmp OffBits
+.segment "P_OFFX"
+        jmp OffX
 .endif
-Dead:   .byte 0                 ; (disk: the spare fourth byte, just before ExitCtrl's RTS)
+.segment "OFFB"                 ; GetOffScreenBitsSet
+OffBits:
+        sty $04
+        jsr OffX
+        beq :+
+        lsr
+        lsr
+        lsr
+        lsr
+:       sta $00                 ; low nybble: columns
+        ldy SprObject_Y_HighPos,x
+        dey
+        bne OffHigh             ; above or below the screen
+        lda SprObject_Y_Position,x
+        cmp #$E0
+        bcs OffLow              ; partly below it
+OffNone: lda $00
+OffStore:
+        sta $00
+        ldy $04
+        sta SprObject_OffscrBits,y
+        ldx ObjectOffset
+        rts
+; the bits for 1-8, 9-16, ... pixels off the left edge
+        .byte $00               ; (for OffHigh)
+LeftTab: .byte $80,$C0,$E0,$F0,$F8,$FC,$FE
+; and by how much of the object's 56 pixels fits before the right edge
+RightTab: .byte $7F,$3F,$1F,$0F,$07,$03,$01
+.ifndef NES
+        .res $36-(*-OffBits)    ; GetXOffscreenBits stays where it is ($D1FA)
 .endif
+; GetXOffscreenBits: X = object, returns A. Keeps X.
+OffX:   lda SprObject_X_Position,x
+        sec
+        sbc ScreenLeft_X_Pos
+        tay
+        lda SprObject_PageLoc,x
+        sbc ScreenLeft_PageLoc
+        bne @side
+        tya                     ; on the screen, Y pixels from the left edge
+        beq @left               ; (right at the edge counts as 1-8 pixels off)
+        cmp #200
+        bcs @right
+        lda #$00                ; all of it
+        rts
+@right: eor #$FF
+        lsr
+        lsr
+        lsr
+        tay
+        lda RightTab,y
+        rts
+@side:  cmp #$FF
+        bne @full
+        tya
+        cmp #201
+        bcc @full
+        eor #$FF
+        adc #$00                ; carry is set: 1-55 pixels off the left edge
+        lsr
+        lsr
+        lsr
+@left:  tay
+        lda LeftTab,y
+        rts
+@full:  lda #$FF
+        rts
+OffLow: eor #$FF                ; 0-31 pixels to the bottom
+        lsr
+        lsr
+        lsr
+        tay
+        lda LowTab,y 
+        bne OffBoth
+OffHigh: iny
+        bne OffAll
+        lda SprObject_Y_Position,x ; one screen up: 0-31 pixels from the top?
+        cmp #$E1
+        bcc OffAll
+        eor #$FF
+        adc #$00                ; carry is set: 1-31
+        lsr
+        lsr
+        lsr
+        tay
+        lda LeftTab-1,y         ; $00, $80, $C0, $E0
+        .byte $2C               ; BIT: skip the next instruction
+OffAll: lda #$F0
+OffBoth: ora $00
+        jmp OffStore
+LowTab:  .byte $F0,$70,$30,$10
 
 ; DrawMushroomIcon: there is no 1P/2P selection, so no cursor is drawn
 .segment "P_MUSH"
@@ -868,7 +1147,12 @@ Dead:   .byte 0                 ; (disk: the spare fourth byte, just before Exit
 ; BlockBufferCollision returns the tile at the selected point.
 ; Preserve the caller's results in $02-$07. Saving about 30 cycles
 ; per call saves roughly 540 cycles across 18 calls per frame.
+.ifdef NES
+.segment "P_BBC"
+        jmp BbcFast
+.endif
 .segment "BBC"
+BbcFast:
         ; save the caller's selector: zero requests the vertical result
         pha
         sty $04

@@ -118,7 +118,7 @@ When a brother dies, he is back at the next pipe or level (normal) or at the nex
 <h2 class="later">About the downloaded files</h2>
 <p>The patched file runs as it is. The IPS patch turns the same original file into it, for emulators and handhelds that apply patches themselves: give it the same name as the original, with <code>.ips</code> in place of <code>.nes</code> or <code>.fds</code>.</p>
 <p>A brother who is out also comes back after a vine. In normal and hard, a life is lost only when the brother left alone dies too.</p>
-<p>Cartridge: the patched ROM is mapper 3 (CNROM) with a second graphics bank, in place of mapper 0, and the status bar can shift for a frame when the game is busy. Disk System: you still need the Disk System BIOS, as for the original disk. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
+<p>Cartridge: the patched ROM is mapper 4 (MMC3) with 8 KB of RAM on the board, in place of mapper 0. Disk System: you still need the Disk System BIOS, as for the original disk. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
 </main>
 @@PLAYERHTML@@
 <script>
@@ -144,7 +144,9 @@ const PATCHES = @@PATCHES@@;
         k = "fds"; const h = fdsHeader(data), why = checkDisk(data, await sha1(data.slice(h, h + 65500)), FDS_SHA1);
         if (why) { if (mine === turn) say(why, "bad"); return; }
         text = "This is the right disk image (Disk System). Download the patched disk below.";
-      } else if ((d = patchedWith(data, PATCHES))) text = "This ROM already has the co-op patch (" + label(d) + "). It is ready to play.";
+      } else if ((d = patchedWith(data, PATCHES)) === "old") {
+        if (mine === turn) say("This file was patched with an earlier version of this page. Choose your original ROM to get the new version, which runs smoothly.", "bad"); return;
+      } else if (d) text = "This ROM already has the co-op patch (" + label(d) + "). It is ready to play.";
       else {
         c = await findCart(data, CARTS);
         if (c.error) { if (mine === turn) say(c.error, "bad"); return; }

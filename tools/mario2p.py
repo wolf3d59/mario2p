@@ -384,22 +384,22 @@ def nes_find(data):
                 ips=off == 16 and chr0[1] == 16 + 0x8000)
 
 def nes_patch(rom, variant):
-    """the cartridge ROM with the co-op patch. The result is a CNROM image (mapper 3) with two CHR banks:
-    bank 0 is the game's tiles (a few redrawn for Luigi's palette), bank 1 starts with the 128 bytes that
-    Boot copies to $0160 at reset."""
+    """the cartridge ROM with the co-op patch. The result is an MMC3 image (mapper 4) with 16 KB of
+    CHR ROM: the first half is the game's tiles (a few redrawn for Luigi's palette), the second starts with
+    the new code, which Boot copies to the board's RAM at $6000 at reset."""
     g = nes_find(rom); prg, chr0 = g["prg"], g["chr"]
     ram = bytearray([0xFF]) * 0x2000
     for addr, hx in load_patch(g["build"] + "-" + variant):
         b = bytes.fromhex(hx)
         if addr >= 0x8000: prg[addr - 0x8000:addr - 0x8000 + len(b)] = b
         else:
-            assert 0x160 <= addr and addr + len(b) <= 0x1E0
-            ram[addr - 0x160:addr - 0x160 + len(b)] = b
+            assert 0x6000 <= addr and addr + len(b) <= 0x7000
+            ram[addr - 0x6000:addr - 0x6000 + len(b)] = b
     for t in NES_TILES:                          # colour 1 -> 3, 2 -> 1, 3 -> 2 (see docs/how-it-works.md)
         p0, p1 = chr0[t * 16:t * 16 + 8], chr0[t * 16 + 8:t * 16 + 16]
         chr0[t * 16:t * 16 + 8] = bytes(x ^ y for x, y in zip(p0, p1)); chr0[t * 16 + 8:t * 16 + 16] = p0
-    # a clean header: 2 program banks, 2 tile banks, mapper 3, vertical mirroring; byte 9 = 1 for the European game
-    hdr = b"NES\x1a\x02\x02\x31\x00\x00" + bytes([g["build"] == "pal"]) + bytes(6)
+    # a clean header: 2 program banks, 2 tile banks, mapper 4, vertical mirroring, 8 KB of RAM; byte 9 = 1 for the European game
+    hdr = b"NES\x1a\x02\x02\x41\x00\x01" + bytes([g["build"] == "pal"]) + bytes(6)
     return bytes(hdr + prg + chr0 + ram), g
 
 # ---------------------------------------------------------------- Disk System image (.fds)
@@ -475,7 +475,7 @@ def cmd_nes(a):
     print("found: " + g["name"] + ("" if g["exact"] else f", modified ({128 - g['blocks']} of 128 blocks differ): patched anyway, but it may misbehave"))
     if a.ips and not g["ips"]: raise SystemExit("no IPS for this file: its layout is not a plain .nes file's, so the patch would contain the game")
     out = a.output or f"mario2p-{a.variant}.nes"
-    open(out, "wb").write(new); print(f"wrote {out} ({len(new)} bytes, mapper 3)")
+    open(out, "wb").write(new); print(f"wrote {out} ({len(new)} bytes, mapper 4)")
     if a.ips:
         open(a.ips, "wb").write(ips(rom, new)); print(f"wrote {a.ips}")
 
