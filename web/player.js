@@ -19,12 +19,16 @@ const makeSound=async()=>{
   rate=RATES.includes(ac.sampleRate)?ac.sampleRate:48000;
   if(!ac.audioWorklet||rate!==ac.sampleRate) return;
   const WORKLET=`class Q extends AudioWorkletProcessor{
-  constructor(){super(); this.q=[]; this.off=0; this.n=0; this.k=0; this.port.onmessage=e=>{this.q.push(e.data); this.n+=e.data.length>>1;
+  constructor(){super(); this.q=[]; this.off=0; this.n=0; this.k=0; this.f=0; this.a=[0,0]; this.b=[0,0]; this.port.onmessage=e=>{this.q.push(e.data); this.n+=e.data.length>>1;
     while(this.n>${Math.round(rate*0.25)}){const b=this.q.shift(); this.n-=(b.length-this.off)>>1; this.off=0;}};}
   process(_,outs){const L=outs[0][0], R=outs[0][1]||L;
-    for(let i=0;i<L.length;i++){ if(!this.q.length){L[i]=R[i]=0; continue;}
-      const b=this.q[0]; L[i]=b[this.off]/32768; R[i]=b[this.off+1]/32768; this.off+=2; this.n--;
-      if(this.off>=b.length){this.q.shift(); this.off=0;} }
+    // Played up to half a percent faster or slower to keep about 70 ms in hand: the screen sets the pace, the sound follows.
+    const want=${Math.round(rate*0.07)}, step=1+Math.max(-0.005,Math.min(0.005,(this.n-want)/want*0.01));
+    for(let i=0;i<L.length;i++){ this.f+=step;
+      while(this.f>=1){ this.f--; const o=this.a; this.a=this.b; this.b=o; const b=this.q[0];
+        if(!b){o[0]=o[1]=0; continue;}
+        o[0]=b[this.off]/32768; o[1]=b[this.off+1]/32768; this.off+=2; this.n--; if(this.off>=b.length){this.q.shift(); this.off=0;} }
+      L[i]=this.a[0]+(this.b[0]-this.a[0])*this.f; R[i]=this.a[1]+(this.b[1]-this.a[1])*this.f; }
     if(++this.k%4===0) this.port.postMessage(this.n);
     return true;}}
 registerProcessor('q',Q);`;
@@ -198,7 +202,7 @@ const applySkin=()=>{ if(!crt) tryCrt(); skin=want==='crt'&&!crt?'tv':want;
   box.classList.toggle('tv',skin==='tv'); box.classList.toggle('crt',skin==='crt'); cv.hidden=skin==='crt'; gv.hidden=skin!=='crt';
   if(crt){const r=gv.getBoundingClientRect(), d=devicePixelRatio||1; if(r.width) sizeCrt(r.width*d,r.height*d);}
   const k=emu.stringToNewUTF8('mesen_ntsc_filter'), v=emu.stringToNewUTF8(SKINS[skin].ntsc); emu._nes_var(k,v); emu._free(k); emu._free(v); };
-$('pskin').addEventListener('click',()=>{ if(!emu) return; const o=['crt','tv','sharp'].filter(k=>k!=='crt'||crt); want=o[(o.indexOf(skin)+1)%o.length];
+$('pskin').addEventListener('click',()=>{ if(!emu) return; const o=['crt','tv','sharp'].filter(k=>k!=='crt'||crt); want=o[(o.indexOf(skin)+1)%o.length]; slowWas=-1;
   try{localStorage.setItem('mario2p:picture',want);}catch(err){} applySkin(); say('Picture: '+SKINS[skin].name);});
 gv.addEventListener('webglcontextlost',ev=>{ev.preventDefault(); crt=null; if(emu&&skin==='crt'){skin='tv'; cv.hidden=false; gv.hidden=true; box.classList.replace('crt','tv');}});
 gv.addEventListener('webglcontextrestored',()=>{if(emu) applySkin();});
@@ -207,19 +211,27 @@ const draw=()=>{ if(skin==='crt'&&crt){drawCrt(true); return;}
   const m=emu, w=m._nes_fb_w(), h=m._nes_fb_h(); if(cv.width!==w||cv.height!==h){cv.width=w; cv.height=h; img=null;}
   if(!img) img=cx.createImageData(w,h); img.data.set(new Uint8Array(m.HEAPU8.buffer,m._nes_fb(),w*h*4)); cx.putImageData(img,0,0);};
 
-// ---- The frames: as many as the sound has room for (or, with no sound, as the clock says).
+// ---- The frames: one for each refresh of a 60 Hz screen, so that a jump always takes the same time; on other screens
+// as the clock says.  A refresh the browser dropped is made up at once.  The sound adapts (see the worklet).
 const coarse=matchMedia('(pointer:coarse)').matches;
-let acc=0, last=0, errors=0;
+let acc=0, last=0, errors=0, period=1000/60, filling=true;
+const due=dt=>{ const step=1000/fps; if(dt>2&&dt<40) period+=(Math.min(dt,25)-period)*0.05;       // the screen's refresh time, smoothed
+  let n; if(Math.abs(period-step)<1.2){ n=Math.max(1,Math.round(dt/period)); acc=0.5; } else { acc+=Math.max(0,dt)/step; n=Math.floor(acc); acc-=n; }
+  if(soundOn()){ const s=level()/rate; if(s<0.01) filling=true; else if(s>0.07) filling=false; if(filling) n++; else if(s>0.2) n=0; }
+  return Math.min(4,n); };
+// The television picture is too much for some graphics chips: if refreshes come slowly, try the plain one, and keep it if that helps.
+let slowN=0, slowT=0, slowWas=0;
+const watch=dt=>{ if(slowWas<0||document.hidden||dt>=100||(skin!=='crt'&&!slowWas)) return; slowT+=dt; if(++slowN<90) return; const avg=slowT/slowN; slowN=slowT=0;
+  if(!slowWas){ if(avg>24){ slowWas=avg; const w=want; want='tv'; applySkin(); want=w; } }
+  else { if(avg>slowWas*0.8) applySkin(); slowWas=-1; } };
 const frame=()=>{ const m=emu; pollPads(); apply(); m._nes_frame(); frameNo++; const n=m._nes_audio_take();
   if(soundOn()&&n){ const a=new Int16Array(n*2); a.set(new Int16Array(m.HEAP16.buffer,m._nes_audio(),n*2)); node.port.postMessage(a,[a.buffer]); sent+=n; }};
 const tick=now=>{ if(!running||!emu) return; requestAnimationFrame(tick);
-  const dt=Math.min(now-last,100); last=now; let n=0;
+  const dt=Math.min(now-last,100); last=now;
   try{
-    if(soundOn()){ const per=rate/fps, wantS=rate*0.07; while(n<4&&level()+n*per<wantS) n++; acc=0; }
-    else { acc+=Math.max(0,dt)/1000*fps; n=Math.min(4,Math.floor(acc)); acc-=Math.floor(acc); }
-    for(let i=0;i<n;i++) frame(); if(n) draw();
+    watch(dt); const n=due(dt); for(let i=0;i<n;i++) frame(); if(n) draw();
   }catch(err){ if(errors++<3) console.error(err); }
   const t=performance.now()<noteUntil?note:ac&&ac.state!=='running'?'Sound is off: tap or press a key':coarse?title:'Mario: arrows, Enter jump, right Shift run · Luigi: W A S D, G jump, F run · P: pause · Esc: back';
   if(msg.textContent!==t) msg.textContent=t; };
-return {start,leave,get emu(){return emu;},get frames(){return frameNo;},get skin(){return skin;},get fps(){return fps;},get sound(){return soundOn();}};
+return {start,leave,get emu(){return emu;},get frames(){return frameNo;},get skin(){return skin;},get fps(){return fps;},get sound(){return soundOn();},get queue(){return level()/rate;}};
 })();
