@@ -73,7 +73,18 @@ CurHi:  .res 9                  ; and the high byte it was started with
 NoteTab: .res 102               ; the note table as it is now
 .align 256
 TY:     .res 256                ; Mario's trail by X / 4
-TG:     .res 256
+TG:     .res 257                ; (the trail is written two bytes at a time)
+Level:  .res 1                  ; chosen on the title screen: 0 easy, 1 medium, 2 hard
+Shown:  .res 1                  ; the menu is drawn,
+PadOld: .res 1                  ; and the buttons that were down on it
+Rest0:  .res 1                  ; his rest between two visits here, in 16 frames; 0 = he never lets go (hard)
+Mood:   .res 1                  ; 0 he comes, 1 he falls back, 2 he rests
+RestT:  .res 1
+Angry:  .res 1                  ; Mario went back or stood about: only a sprint helps now
+Still:  .res 1                  ; for how long Mario has made no ground, all in 16 frames,
+Flee:   .res 1                  ; has sprinted,
+Seen:   .res 1                  ; and has had him on the screen
+Delay0: .res 1
 .segment "SHADOW"
 Shadow: .res 2048               ; the tiles of both nametables, 32 bytes a column
 
@@ -278,7 +289,7 @@ Dark:   lda Heavy               ; the song is held back; only the level's own, n
         sta Pace,x
         dex
         bpl :-
-        rts
+        jmp Menu
 :       ldx LastFC
         inx
         stx T0
@@ -316,7 +327,7 @@ Play:   lda State
         cmp #2
         beq Run
         lda Delay               ; the clock starts with Mario's first step
-        cmp #START_DELAY
+        cmp Delay0
         bne :+
         lda MX
         cmp StartX
@@ -381,8 +392,7 @@ Setup:  MOV16 StartX, MX
         lda MX
         and #$FE
         sta RefX
-        lda #START_DELAY
-        sta Delay
+        jsr Rules
         lda #1
         sta State
         sta Trail
@@ -417,6 +427,7 @@ Setup:  MOV16 StartX, MX
         bne :+
         inc Last
         jsr Average
+        jsr Ease
 :       jsr Palette
         lda #<Routes            ; the last fitting entry wins: they are sorted by where they start
         sta PTR
@@ -728,7 +739,10 @@ Watch:  lda MX
         tya
         sbc T0+1
         sta Pace+1
-        lda #0
+        lda Rest0
+        beq :+
+        jsr Visit
+:       lda #0
         sta Prog
 @time:  lda Last
         bne @out
@@ -829,7 +843,12 @@ Speed:  CMP16 DX, SL
         pla
         jmp @go
 
-@chase: lda OnScr               ; Mario has to double back (4-4 is built that way): he creeps on
+@chase: lda Rest0
+        beq @usual
+        jsr Calm
+        bcc @usual
+        jmp @go
+@usual: lda OnScr               ; Mario has to double back (4-4 is built that way): he creeps on
         beq :+
         SUB16 MaxX, MX
         bne @creep
@@ -961,6 +980,311 @@ Speed:  CMP16 DX, SL
         sta T1+1
         rts
 Lims:   .word CEIL, CATCHUP
+
+; ---- easy and medium: he comes and goes ------------------------------------------------------------------
+; He comes in, stays near, and falls back once Mario has sprinted for a while (in 1-2 on easy also by himself,
+; after 5 seconds). Then he rests out of sight, less and less from world to world. If Mario goes back, or makes no ground
+; for 3.5 seconds, while he is there, he comes for him, and then only a sprint helps.
+EASY_DELAY = 240
+KEEP    = 52                    ; px: how near he comes by himself; from there he only creeps
+Rules:  ldy #START_DELAY
+        ldx Level
+        lda WorldNumber         ; 1-1 is the same for all three
+        ora LevelNumber
+        bne :+
+        ldx #2
+:       cpx #0
+        bne :+
+        ldy #EASY_DELAY
+:       sty Delay
+        sty Delay0
+        lda WorldNumber
+        and #7
+        cpx #1
+        bcc :+                  ; easy: the first 8
+        ora #8
+:       tay
+        lda Rests,y
+        cpx #2
+        bcc :+
+        lda #0
+:       sta Rest0
+        lda #0
+        sta Mood
+Calmed: sta Angry               ; (A = 0)
+        sta Still
+        sta Flee
+        sta Seen
+        rts
+Rests:  .byte 45, 38, 34, 30, 26, 22, 19, 15
+        .byte 26, 22, 19, 15, 11, 8, 0, 0
+Needs:  .byte 4, 8              ; sprint, + 1 for each world
+; every 16 frames; Prog = new ground in them
+Visit:  lda State
+        cmp #2
+        bne @rts2
+        lda Mood
+        beq @here
+        cmp #2
+        bne @near               ; falling back: standing about calls him in again
+        dec RestT
+        bne @rts2
+        lda #0
+        sta Mood
+        beq Calmed
+@here:  lda OnScr
+        bne :+
+        lda Seen                ; Mario has run right away from him, after 2 seconds or more
+        cmp #8
+        bcc @rts2
+        jmp @leave
+@rts2:  rts
+:       inc Seen
+@near:  lda Prog
+        beq @still
+        lda #0
+        sta Still
+        beq @back
+@still: inc Still
+        lda Still
+        cmp #13
+        bcs @cross
+@back:  lda AreaType            ; (in a castle the way on may go back)
+        cmp #3
+        beq @run
+        SUB16 MaxX, MX
+        bne @cross
+        cpx #32
+        bcc @run
+@cross: jmp @angry
+@run:   lda Mood
+        bne @rts
+        lda Pace+1              ; a sprint is at least his usual pace
+        asl
+        asl
+        asl
+        asl
+        sta T0
+        lda Pace
+        lsr
+        lsr
+        lsr
+        lsr
+        ora T0
+        cmp #34                 ; (or nearly full speed)
+        bcc :+
+        lda #34
+:       cmp #12
+        bcs :+
+        lda #12
+:       sta T0
+        lda Prog
+        cmp T0
+        bcc @alone
+        inc Flee
+        ldy Level
+        lda Needs,y
+        clc
+        adc WorldNumber
+        cmp Flee
+        beq @leave
+        bcc @leave
+@alone: lda Angry
+        ora Level
+        ora WorldNumber
+        bne @rts
+        lda LevelNumber
+        cmp #2
+        bcs @rts
+        lda Seen
+        cmp #19
+        bcc @rts
+@leave: lda #1
+        sta Mood
+        lda #0
+        beq @clear
+@angry: lda #0
+        sta Mood
+        sta Still
+        lda #1
+        sta Angry
+@rts:   rts
+@clear: jmp Calmed
+; C=1: X:A = his speed; C=0: the usual rules
+Calm:   lda Mood
+        beq @comes
+        lsr
+        beq @falls
+        lda DX                  ; resting: 96 px behind the screen
+        clc
+        adc #96
+        tax
+        lda DX+1
+        adc #0
+        cpx SL
+        sbc SL+1
+        lda #0
+        tax
+        bcs @speed
+        lda #$80
+        ldx #3
+        bne @speed
+@falls: lda OnScr
+        bne :+
+        lda #2
+        sta Mood
+        lda Rest0
+        sta RestT
+:       lda #$60
+        ldx #0
+        beq @speed
+@comes: lda OnScr
+        beq @usual
+        lda Angry
+        bne @angry
+        SUB16 MX, DX
+        bcc @creep
+        bne @usual
+        cpx #KEEP
+        bcs @usual
+@creep: lda #$18
+        ldx #0
+@speed: sec
+        rts
+@angry: lda AreaType
+        cmp #3
+        beq @usual
+        ldx Level
+        lda Pace+1              ; the player's pace, but at least 1 px a frame (medium: 1.25)
+        bne :+
+        lda AngryLo,x
+        ldx #1
+        sec
+        rts
+:       cmp #2
+        bcs :+
+        lda Pace
+        cmp AngryLo,x
+        bcs @pace
+        lda AngryLo,x
+@pace:  ldx #1
+        sec
+        rts
+:       lda #0
+        ldx #2
+        sec
+        rts
+@usual: clc
+        rts
+AngryLo: .byte $00, $40
+; 8-4: a quarter off his rate on easy, an eighth on medium
+Ease:   ldx Level
+        cpx #2
+        bcs @rts
+        lda Ratio+1
+        sta T0+1
+        lda Ratio
+        lsr T0+1
+        ror
+        lsr T0+1
+        ror
+        cpx #0
+        beq :+
+        lsr T0+1
+        ror
+:       sta T0
+        lda Ratio
+        sec
+        sbc T0
+        sta Ratio
+        lda Ratio+1
+        sbc T0+1
+        sta Ratio+1
+@rts:   rts
+
+; ---- the title screen: easy, medium, hard ------------------------------------------------------------------
+PADS    = $074A                 ; the buttons that are down (the game's JoypadBitMask)
+Menu:   lda OperMode_Task
+        cmp #3
+        beq :+
+        lda #0
+        sta Shown
+        rts
+:       lda Level               ; (the board's memory starts with anything in it)
+        cmp #3
+        bcc :+
+        lda #0
+        sta Level
+:       lda Shown
+        bne @keys
+        inc Shown
+        lda PADS
+        sta PadOld
+        ldx VRAM_Buffer1_Offset
+        ldy #0
+:       lda MenuTab,y
+        sta VRAM_Buffer1,x
+        inx
+        iny
+        cpy #MenuEnd - MenuTab
+        bne :-
+        beq @cursor
+@keys:  lda PadOld
+        eor #$FF
+        and PADS
+        tay
+        lda PADS
+        sta PadOld
+        tya
+        and #$24                ; select or down
+        beq @up
+        ldx Level
+        inx
+        cpx #3
+        bcc @set
+        ldx #0
+        beq @set
+@up:    tya
+        and #$08
+        beq @rts
+        ldx Level
+        dex
+        bpl @set
+        ldx #2
+@set:   stx Level
+        ldx VRAM_Buffer1_Offset
+@cursor: lda #$22               ; five tiles down from the first line
+        sta VRAM_Buffer1,x
+        lda #$29
+        sta VRAM_Buffer1+1,x
+        lda #$85
+        sta VRAM_Buffer1+2,x
+        lda #$24
+        sta VRAM_Buffer1+3,x
+        sta VRAM_Buffer1+4,x
+        sta VRAM_Buffer1+5,x
+        sta VRAM_Buffer1+6,x
+        sta VRAM_Buffer1+7,x
+        lda #0
+        sta VRAM_Buffer1+8,x
+        txa
+        pha
+        clc
+        adc Level
+        adc Level
+        tax
+        lda #$CE
+        sta VRAM_Buffer1+3,x
+        pla
+        clc
+        adc #8
+        sta VRAM_Buffer1_Offset
+@rts:   rts
+MenuTab: .byte $22,$4B,$4D,$24, $22,$8B,$4D,$24                 ; the two lines that were there
+        .byte $22,$2B,4, $0E,$0A,$1C,$22                        ; EASY
+        .byte $22,$6B,6, $16,$0E,$0D,$12,$1E,$16                ; MEDIUM
+        .byte $22,$AB,4, $11,$0A,$1B,$0D                        ; HARD
+MenuEnd:
 
 ; ---- the music ---------------------------------------------------------------------------------------------
 ; The idea of music that spoils in play is from github.com/anderrh/geometrydash, level 4 (spooky.asm). Here the whole song sinks as he comes near, up to 8 half steps, turns minor (its keys are all C: E, A and B go

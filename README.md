@@ -82,6 +82,11 @@ drift apart, and a heartbeat takes the place of the drums. All of that is worked
 the game spends waiting for the next one, so it cannot slow the game down. (The idea of music that spoils in play is from
 level 4 of [anderrh/geometrydash](https://github.com/anderrh/geometrydash).)
 
+The title screen has easy, medium and hard (Select, or up and down). 1-1 is the same on all three, and on hard he never
+lets go. After 1-1, on easy and medium, he comes and goes: a sprint while he is near sends him back for a while, less and
+less from world to world, but if Mario goes back or makes no ground for 3.5 seconds he comes for him. In 1-2 on easy he
+also leaves by himself after 5 seconds.
+
 It is the fourth choice on the patcher page, for the Japan, USA or World cartridge. The page and
 `python3 dark/build.py "Super Mario Bros. (World).nes" dark-luigi.nes` (needs numpy and cc65) make the same file.
 `dist/dark-nes.json` has only our code and the route; the fading tiles are worked out from your own ROM.
