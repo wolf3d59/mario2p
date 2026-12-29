@@ -13,7 +13,7 @@ START_DELAY = 150               ; frames between Mario's first step and his
 FLOOR       = $0080             ; 1/256 px a frame: his slowest,
 CEIL        = $0260             ; his fastest on the screen (Mario runs $0280),
 CATCHUP     = $02C0             ; and off it
-CRAWL       = $0040             ; while Mario flashes after a hit
+CRAWL       = $0040             ; while Mario flashes after a hit, or has to double back
 FADE_W      = 44                ; px, as in build.py
 T0   = $00
 T1   = $02
@@ -705,6 +705,9 @@ Watch:  lda MX
         bne @l
 @out:   rts
 
+Spots:  .byte 3                 ; castles whose way on goes back a bit: world - 1, first and last X (+ 512) of the dead end
+        .word 1536+512, 1600+512
+        .byte $FF
 ; ---- how far this frame -------------------------------------------------------------------------------
 Speed:  CMP16 DX, SL
         lda #0
@@ -761,7 +764,40 @@ Speed:  CMP16 DX, SL
         pla
         jmp @go
 
-@chase: MOV16 T1, Pace
+@chase: lda OnScr               ; Mario has to double back (4-4 is built that way): he creeps on
+        beq :+
+        SUB16 MaxX, MX
+        bne @creep
+        cpx #17
+        bcs @creep
+        ldy #0                  ; or is at a place where he will have to
+@spot:  lda Spots,y
+        bmi :+
+        cmp WorldNumber
+        bne @next
+        lda LevelNumber
+        cmp #3
+        bne @next
+        lda MaxX
+        cmp Spots+1,y
+        lda MaxX+1
+        sbc Spots+2,y
+        bcc @next
+        lda MaxX
+        cmp Spots+3,y
+        lda MaxX+1
+        sbc Spots+4,y
+        bcc @creep
+@next:  iny
+        iny
+        iny
+        iny
+        iny
+        bne @spot
+@creep: lda #<CRAWL
+        ldx #>CRAWL
+        jmp @go
+:       MOV16 T1, Pace
         lsr                     ; T0 = Pace / 8
         sta T0+1
         lda T1
