@@ -9,6 +9,7 @@
 MMC3_SELECT = $8000
 MMC3_BANK   = $8001
 CODEBANK    = 2
+LIVES       = 63                ; to start with
 START_DELAY = 150               ; frames between Mario's first step and his
 FLOOR       = $0080             ; 1/256 px a frame: his slowest,
 CEIL        = $0260             ; his fastest on the screen (Mario runs $0280),
@@ -79,6 +80,8 @@ Shadow: .res 2048               ; the tiles of both nametables, 32 bytes a colum
         jsr MusSqu2
 .segment "P_MUST"
         jsr MusTri
+.segment "P_LIVES"              ; a new game
+        .byte LIVES - 1
 .segment "TRAMP"
 Tramp:  jsr GameRoutines
         lda #CODEBANK

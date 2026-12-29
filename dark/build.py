@@ -22,7 +22,7 @@ kinds.tofile(B + '/kinds.bin')
 tab = mario2p.nes_find(open(sys.argv[1], 'rb').read())['prg'][0x7F00:0x7F66]; per = {i: tab[i] * 256 + tab[i + 1] for i in range(0, 102, 2) if tab[i + 1]}
 low = sorted((i for i in per if 0x1C <= per[i] <= 0x400), key=lambda i: -per[i])      # low to high
 open(B + '/scale.inc', 'w').write(f'NOTES = {len(low)}\nScale: .byte ' + ','.join(map(str, low)) + '\n')
-for x in ('p_core', 'p_title', 'p_shcol', 'p_mus1', 'p_mus2', 'p_must', 'tramp', 'code'):
+for x in ('p_core', 'p_title', 'p_shcol', 'p_mus1', 'p_mus2', 'p_must', 'p_lives', 'tramp', 'code'):
     if os.path.exists(f'{B}/dark.{x}'): os.remove(f'{B}/dark.{x}')
 subprocess.run([CC + '/ca65', '-g', '-D', f'TILE_EYES={TE}', '-I', R + '/src', '-I', B, '--bin-include-dir', B, H + '/dark.s', '-o', B + '/dark.o'], check=True)
 subprocess.run([CC + '/ld65', '-C', H + '/dark.cfg', B + '/dark.o', '-o', B + '/dark', '-m', B + '/dark.map', '-Ln', B + '/dark.lbl'], check=True)
@@ -38,7 +38,7 @@ for a, h in json.load(open(R + '/dist/coop-nes-hard.json')):
     else: ram[a - 0x6000:a - 0x6000 + len(b)] = b
 t = open(B + '/dark.tramp', 'rb').read(); assert set(ram[0xE00:0xF00]) == {255}; ram[0xE00:0xE00 + len(t)] = t
 p = open(B + '/dark.p_core', 'rb').read(); prg[0x2EEA:0x2EEA + 12] = p; assert prg[0x6FF:0x702] == bytes.fromhex('ad7007') and prg[0x945:0x948] == bytes.fromhex('c8c8c8')
-for n, a in (('p_title', 0x6FF), ('p_shcol', 0x945), ('p_mus1', 30697), ('p_mus2', 30602), ('p_must', 30782)): prg[a:a + 3] = open(f'{B}/dark.{n}', 'rb').read()
+for n, a in (('p_title', 0x6FF), ('p_shcol', 0x945), ('p_mus1', 30697), ('p_mus2', 30602), ('p_must', 30782), ('p_lives', 0x106A)): v = open(f'{B}/dark.{n}', 'rb').read(); prg[a:a + len(v)] = v
 for t in mario2p.NES_TILES:
     p0, p1 = chr0[t * 16:t * 16 + 8], chr0[t * 16 + 8:t * 16 + 16]; chr0[t * 16:t * 16 + 8] = bytes(x ^ y for x, y in zip(p0, p1)); chr0[t * 16 + 8:t * 16 + 16] = p0
 def tile(n, rows, c1='1', c2='2'): chr0[n * 16:n * 16 + 16] = bytes(int(''.join('1' if c in '13' else '0' for c in r), 2) for r in rows) + bytes(int(''.join('1' if c in '23' else '0' for c in r), 2) for r in rows)
@@ -63,6 +63,6 @@ if '--dist' in sys.argv:                    # what the web page needs, none of i
     import zlib, base64; lb = open(B + '/dark.lbl').read(); at = int(re.search(r'al (\w+) \.Scale\b', lb)[1], 16) - 0xA000
     c = bytearray(code.rstrip(b'\0')); c[at:at + len(low)] = bytes(len(low))      # (the page works the scale out from the cartridge)
     sites = [[a, h] for a, h in json.load(open(R + '/dist/coop-nes-hard.json')) if site[a] not in DROP]
-    sites += [[a, open(f'{B}/dark.{n}', 'rb').read().hex()] for n, a in (('tramp', 0x6E00), ('p_core', 0xAEEA), ('p_title', 0x86FF), ('p_shcol', 0x8945), ('p_mus1', 0xF7E9), ('p_mus2', 0xF78A), ('p_must', 0xF83E))]
+    sites += [[a, open(f'{B}/dark.{n}', 'rb').read().hex()] for n, a in (('tramp', 0x6E00), ('p_core', 0xAEEA), ('p_title', 0x86FF), ('p_shcol', 0x8945), ('p_mus1', 0xF7E9), ('p_mus2', 0xF78A), ('p_must', 0xF83E), ('p_lives', 0x906A))]
     d = np.diff(z['data'].astype(np.int16), axis=0, prepend=0).astype(np.uint8).T.tobytes(); b64 = lambda b: base64.b64encode(zlib.compress(b, 9)).decode()
     json.dump(dict(sites=sites, code=b64(bytes(c)), scale=[at, len(low)], route=b64(d), records=len(z['data'])), open(R + '/dist/dark-nes.json', 'w'), separators=(',', ':')); print('dist/dark-nes.json', os.path.getsize(R + '/dist/dark-nes.json'))
