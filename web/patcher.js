@@ -70,8 +70,8 @@ function patchRom(cart, patch) {
 
 // ---- Dark Luigi: one player, chased. An MMC3 board again, with 512 KB of program ROM (our code in bank 2, his route from
 // bank 3 on) and 256 KB of tiles. Everything that comes from the game is made here, from the player's own cartridge: the
-// scale the music goes wrong on, and the tiles of the fade (sky, ground, bricks and hills dissolving into black).
-// dark = dist/dark-nes.json: {sites, code, scale: [offset, notes], route, records}; the same steps as dark/build.py.
+// tiles of the fade (sky, ground, bricks and hills dissolving into black).
+// dark = dist/dark-nes.json: {sites, code, route, records}; the same steps as dark/build.py.
 async function inflate(b64) {
   const z = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   return new Uint8Array(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
@@ -103,14 +103,10 @@ async function patchDark(cart, dark) {
   if (cart.build !== "nes") throw new Error("Dark Luigi needs the Japan, USA or World cartridge");
   const out = new Uint8Array(16 + 0x80000 + 0x40000).fill(0xFF), prg = cart.prg.slice(), ram = new Uint8Array(0x2000).fill(0xFF), chr = cart.chr.slice();
   out.set([0x4E, 0x45, 0x53, 0x1A, 32, 32, 0x41, 0, 1, 0], 0); out.fill(0, 10, 16);
-  // the scale: which entries of the game's note table are notes, low to high
-  const notes = []; for (let i = 0; i < 102; i += 2) { const p = cart.prg[0x7F00 + i] << 8 | cart.prg[0x7F01 + i]; if (p & 255 && p >= 0x1C && p <= 0x400) notes.push([p, i]); }
-  notes.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
-  const [scaleAt, scaleLen] = dark.scale; if (notes.length !== scaleLen) throw new Error("this copy's music table is damaged");
   for (const [addr, hx] of dark.sites) { const b = hexBytes(hx); if (addr >= 0x8000) prg.set(b, addr - 0x8000); else ram.set(b, addr - 0x6000); }
   for (const t of TILES) for (let i = t * 16; i < t * 16 + 8; i++) { const a = chr[i], b = chr[i + 8]; chr[i] = a ^ b; chr[i + 8] = a; }     // his colours, as in co-op
   chr.set([0, 0x42, 0x66, 0x44, 0x66, 0, 0, 0, 0, 0, 0, 0x22, 0, 0, 0, 0], 0x75 * 16);                                                         // his eyes
-  const code = new Uint8Array(0x2000); code.set(await inflate(dark.code)); notes.forEach(([, i], k) => { code[scaleAt + k] = i; });
+  const code = new Uint8Array(0x2000); code.set(await inflate(dark.code));
   const d = await inflate(dark.route), n = dark.records, route = new Uint8Array(4 * n);                                                      // stored as differences, field by field
   for (let f = 0; f < 4; f++) for (let i = 0, v = 0; i < n; i++) route[4 * i + f] = v = v + d[f * n + i] & 255;
   const P = 16, T = 16 + 0x80000;

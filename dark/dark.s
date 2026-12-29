@@ -58,11 +58,19 @@ RecP:   .res 1
 RecT:   .res 2
 Hit:    .res 1
 Seed:   .res 1
-Wrong:  .res 1                  ; how many notes have been spoiled,
-Which:  .res 64                 ; and which, in order
+Bend:   .res 1                  ; how far the song has sunk: every period is (256 + Bend) / 256 of the right one
 Heavy:  .res 1                  ; how much the song is held back, 1/256,
 Held:   .res 1                  ; and what has added up
-NoteTab: .res 102               ; the music's note table, to be spoiled
+Go:     .res 1                  ; a new frame: the music may be worked on again
+TabI:   .res 1                  ; next note of the table
+Per:    .res 2                  ; a period being worked out
+Tmp:    .res 2
+Close:  .res 1                  ; 0 = far, 125 = he is there
+Phase:  .res 1                  ; of the wavering
+Beat:   .res 1                  ; frames into the heartbeat
+CurN:   .res 9                  ; what each voice plays: note,
+CurHi:  .res 9                  ; and the high byte it was started with
+NoteTab: .res 102               ; the note table as it is now
 .align 256
 TY:     .res 256                ; Mario's trail by X / 4
 TG:     .res 256
@@ -82,6 +90,12 @@ Shadow: .res 2048               ; the tiles of both nametables, 32 bytes a colum
         jsr MusSqu2
 .segment "P_MUST"
         jsr MusTri
+.segment "P_MUSN"
+        jsr MusBeat
+.segment "P_MUSE"               ; the first instruction of the sound engine, which runs early in every frame
+        jsr NewFrame
+.segment "P_IDLE"               ; the game's endless loop, where it is when a frame is done
+        jmp Idle
 .segment "P_LIVES"              ; a new game
         .byte LIVES - 1
 .segment "TRAMP"
@@ -107,13 +121,8 @@ PlainTiles:
         sta MMC3_SELECT
         lda #7
         sta MMC3_BANK
-        ldx #101                ; and the music is in tune again
-:       lda FreqRegLookupTbl,x
-        sta NoteTab,x
-        dex
-        bpl :-
         lda #0
-        sta Wrong
+        sta Bend
         sta Heavy
         lda OperMode
         rts
@@ -123,27 +132,64 @@ MusTri: ldx #8
         bne MusNote
 MusSqu1: ldx #0
 MusNote: tay
+        lda Bend
+        beq @right
         lda OperMode            ; got away (flagpole, axe) or the title: the right notes at once
         cmp #1
         bne @right
         lda GameEngineSubroutine
-        cmp #4
-        beq @right
-        cmp #5
+        lsr                     ; (4 or 5)
+        cmp #2
         beq @right
         lda NoteTab+1,y
         beq :+                  ; a rest
         sta $4002,x
+        tya
+        sta CurN,x
         lda NoteTab,y
-        ora #$08
+        sta CurHi,x
+        ora #$08                ; (not zero: the caller asks whether it was a rest)
         sta $4003,x
-:       rts
-@right: lda FreqRegLookupTbl+1,y
-        beq :-
+        rts
+@right: lda #4                  ; (nothing to waver)
+        sta CurN,x
+        lda FreqRegLookupTbl+1,y
+        beq :+
         sta $4002,x
         lda FreqRegLookupTbl,y
         ora #$08
         sta $4003,x
+:       rts
+; The music is worked out in the time that is left when a frame is done, so it can never make the game late. The next
+; frame breaks it off wherever it is, and it starts again from Idle: the interrupt returns there, with bank 1 back.
+; (The interrupt saves no registers. Nothing in Music may use the stack: this return address is the first thing on it.)
+Idle:   ldx #$FF
+        txs
+:       lda Go
+        beq :-
+        lsr Go                  ; (1 -> 0)
+        lda #CODEBANK
+        ldx #7
+        stx MMC3_SELECT
+        sta MMC3_BANK
+        jmp Music
+NewFrame:
+        lda #<Idle
+        sta $01FE
+        lda #>Idle
+        sta $01FF
+        lda #1
+        jsr Map7
+        sta Go
+        lda OperMode            ; (what was here)
+        rts
+MusBeat: pha                    ; the drums are gone when he is near
+        lda Bend
+        cmp #56
+        pla
+        bcc :+
+        lda #$10
+:       sta $400C
         rts
 KeepColumn:                     ; Y = the buffer's offset + 26
         lda CurrentNTAddr_High
@@ -208,7 +254,21 @@ KeepColumn:                     ; Y = the buffer's offset + 26
 .endmacro
 
 .segment "CODE"
-Dark:   lda #0
+Dark:   lda Heavy               ; the song is held back; only the level's own, never the jingles that the game waits for
+        beq @free
+        ldx AreaMusicBuffer
+        beq @free
+        ldx EventMusicBuffer
+        bne @free
+        clc
+        adc Held
+        sta Held
+        bcc @free
+        inc Squ2_NoteLenCounter
+        inc Squ1_NoteLenCounter
+        inc Tri_NoteLenCounter
+        inc Noise_BeatLenCounter
+@free:  lda #0
         sta Hit
         lda OperMode            ; the title screen: a new player
         bne :++
@@ -292,8 +352,6 @@ Run:    CMP16 DX, MX            ; sent far back by a maze: he starts again too
 :       jsr Speed
         jsr Where
         jsr Glide
-        jsr Detune
-        jsr Drag
         jsr Fade
         jsr Draw
 ; ---- caught? ----
@@ -905,127 +963,267 @@ Speed:  CMP16 DX, SL
 Lims:   .word CEIL, CATCHUP
 
 ; ---- the music ---------------------------------------------------------------------------------------------
-; The trick is from github.com/anderrh/geometrydash, level 4 (spooky.asm): a copy of the note table in RAM in
-; which one random note after another is replaced by a neighbour, 1 to 3 up or 1 to 5 down. Here the number of
-; spoiled notes follows how close he is, and they are put right again, last one first, as Mario gets away.
-Detune: lda #0
-        sta T0
-        lda OnScr
-        beq @have
-        SUB16 MX, DX
-        bne @have
-        cpx #126
-        bcs @have
-        stx T0
-        lda #126
-        sec
-        sbc T0
+; The idea of music that spoils in play is from github.com/anderrh/geometrydash, level 4 (spooky.asm). Here the whole song sinks as he comes near, up to 8 half steps, turns minor (its keys are all C: E, A and B go
+; flat), its voices waver apart, it slows to half speed, and a heart beats where the drums were.
+DEEP = 150                      ; the lowest: 256 / (256 + 150) = 0.63
+Music:  lda GamePauseStatus
         lsr
-        cmp #56
         bcc :+
-        lda #56
-:       sta T0
-@have:  ldx Wrong
-        cpx T0
-        beq @out
-        bcc @spoil
-        dex                     ; one note back
-        stx Wrong
-        ldy Which,x
-        lda FreqRegLookupTbl,y
-        sta NoteTab,y
-        lda FreqRegLookupTbl+1,y
-        sta NoteTab+1,y
-@out:   rts
-@spoil: jsr Random              ; one of the notes that songs use, by pitch
-        and #63
-        cmp #NOTES
-        bcs @out                ; (no luck: next frame. Trying again here could go round for ever)
-        sta T0
-        tay
-        lda Scale,y
-        ldx Wrong
-        sta Which,x
-        inc Wrong
-        sta T0+1
-        jsr Random
-        and #7
-        cmp #3
-        bcs @down
-        adc #1                  ; up 1-3
-        adc T0
-        cmp #NOTES
-        bcc @src
-        lda #NOTES-1
-        bne @src
-@down:  sbc #2                  ; down 1-5
-        sta T1
-        lda T0
-        sec
-        sbc T1
-        bcs @src
-        lda #0
-@src:   tay
-        ldx Scale,y
-        ldy T0+1
-        lda NoteTab,x
-        sta NoteTab,y
-        lda NoteTab+1,x
-        sta NoteTab+1,y
-        rts
-; The song also runs down like a carousel when he is very close: now and then every voice's count is held for a
-; frame. From 64 px on, down to a bit over half speed; it gives way and picks up again little by little.
-SLOW = 64
-Drag:   ldy #0
+        jmp Table
+:       lda #0
+        sta Close
+        lda State
+        cmp #2
+        bne @bend
         lda OnScr
-        beq @have
+        beq @bend
         SUB16 MX, DX
-        bne @have
-        cpx #SLOW
-        bcs @have
-        stx T0
-        lda #SLOW
-        sbc T0                  ; (carry clear: one less)
+        bne @bend
+        cpx #126
+        bcs @bend
+        stx Tmp
+        lda #126
+        sbc Tmp                  ; (carry clear: one less)
+        sta Close
+@bend:  lda Close
+        lsr
+        adc Close
+        cmp #DEEP
+        bcc :+
+        lda #DEEP
+:       cmp Bend
+        beq @slow
+        bcs :+
+        dec Bend
+        jmp @slow
+:       inc Bend
+        cmp Bend
+        beq @slow
+        inc Bend
+; ---- slower ----
+@slow:  lda Close
+        sec
+        sbc #30
+        bcs :+
+        lda #0
+:       sta Tmp
+        lsr
+        clc
+        adc Tmp
+        cmp Heavy
+        beq @song
+        bcs :+
+        dec Heavy
+        jmp @song
+:       inc Heavy
+        cmp Heavy
+        beq @song
+        inc Heavy
+; every voice wavers by up to 3 %, each at another point of the same slow wave: they are never in tune together.
+; Only the low byte of the period is written (the high one would start the wave again, a click)
+@song:  lda AreaMusicBuffer
+        beq @table
+        lda EventMusicBuffer
+        bne @table
+        lda Bend
+        bne :+
+@table: jmp Table
+:       inc Phase
+        inc Phase
+        ldx #8
+Voices: cpx #8
+        beq @on
+        lda Square1SoundBuffer
+        cpx #0
+        beq :+
+        lda Square2SoundBuffer
+:       cmp #0
+        beq @on
+        lda #4                  ; a sound effect has this voice: leave it until its next note
+        sta CurN,x
+@skip:  jmp NextV
+@on:    ldy CurN,x
+        cpy #4
+        beq @skip
+        lda NoteTab,y
+        sta Per+1
+        lda NoteTab+1,y
+        sta Per
+        sta Tmp                 ; Tmp = P / 32
+        lda Per+1
+        lsr
+        ror Tmp
+        lsr
+        ror Tmp
+        lsr
+        ror Tmp
+        lsr Tmp
+        lsr Tmp
+        txa
+        asl
+        asl
+        asl
+        adc Phase               ; (0, 32, 64 of 128 frames apart)
+        lsr
+        lsr
+        lsr
+        lsr
+        and #15
+        tay
+        lda Wave,y
+        sta Tmp+1               ; bit 0: the other way
+        lsr
+        beq @same
+        tay
+        lda #0
+        clc
+:       adc Tmp
+        dey
+        bne :-
+        lsr
+        lsr
+        ldy Bend
+        cpy #90
+        bcs :+
+        lsr
+:       sta Tmp
+        lsr Tmp+1
+        bcs @down
+        lda Per
+        adc Tmp
+        tay
+        lda Per+1
+        adc #0
+        jmp @have
+@down:  lda Per
+        sbc Tmp
+        tay
+        lda Per+1
+        sbc #0
+        jmp @have
+@same:  ldy Per
+        lda Per+1
+@have:  cmp CurHi,x
+        beq @put
+        ldy #0
+        bcc @put                ; (past the end of what the low byte can do)
+        dey
+@put:   tya
+        sta $4002,x
+NextV:  dex
+        dex
+        dex
+        dex
+        bmi Heart
+        jmp Voices
+Wave:   .byte 0, 2, 4, 6, 8, 6, 4, 2, 0, 3, 5, 7, 9, 7, 5, 3          ; size * 2, + 1 = the other way
+; the game puts DAC_Counter into the sample channel's level every frame: a slow push of it is a thump
+Heart:  lda Bend
+        cmp #40
+        bcc @out
+        lda GameEngineSubroutine
+        cmp #8
+        bne @out
+        lda Close               ; one beat every 72 to 30 frames
+        lsr
+        lsr
+        sta Tmp
+        lsr
+        adc Tmp
+        sta Tmp
+        lda #72
+        sec
+        sbc Tmp
+        ldy Beat
+        iny
+        sty Tmp+1
+        cmp Tmp+1
+        bcs :+
+        ldy #0
+:       sty Beat
+        lda #0
+        cpy #18
+        bcs :+
+        lda Thump,y
+:       sta DAC_Counter
+@out:   jmp Table
+Thump:  .byte 0, 60, 100, 84, 44, 12, 0, 0, 0, 0, 0, 0, 36, 64, 52, 26, 6, 0
+
+; ---- the note table: once round, if there is the time; the next frame goes on where this one got to ----
+Table:  lda #51
+        sta Tmp+1
+@note:  ldx TabI
+        inx
+        cpx #51
+        bcc :+
+        ldx #0
+:       stx TabI
+        txa
         asl
         tay
-@have:  cpy Heavy
-        beq @hold
-        bcs @more
-        dec Heavy
-        jmp @hold
-@more:  inc Heavy               ; (it sinks three times as fast as it recovers)
-        cpy Heavy
-        beq @hold
-        inc Heavy
-        cpy Heavy
-        beq @hold
-        inc Heavy
-@hold:  lda AreaMusicBuffer     ; only the level's own song, never the jingles that the game waits for
-        beq @out
-        lda EventMusicBuffer
-        bne @out
-        lda Held
+        lda Bend
+        cmp #24
+        bcc :+
+        ldy Flat,x
+:       lda FreqRegLookupTbl,y
+        sta Per+1
+        lda FreqRegLookupTbl+1,y
+        sta Per
+        sta Tmp
+        lda #0                  ; low byte * Bend / 256
+        ldy #8
+        lsr Tmp
+@mul:   bcc :+
         clc
-        adc Heavy
-        sta Held
-        bcc @out
-        inc Squ2_NoteLenCounter
-        inc Squ1_NoteLenCounter
-        inc Tri_NoteLenCounter
-        inc Noise_BeatLenCounter
-@out:   rts
-Random: lda Seed
+        adc Bend
+:       ror
+        ror Tmp
+        dey
+        bne @mul
+        sty Tmp                 ; + high byte * Bend
+        ldy Per+1
+        beq @sum
+@hi:    clc
+        adc Bend
+        bcc :+
+        inc Tmp
+:       dey
+        bne @hi
+@sum:   clc
+        adc Per
+        sta Per
+        lda Tmp
+        adc Per+1
+        tay
+        txa
         asl
-        asl
-        adc Seed
-        adc #$35
-        eor PseudoRandomBitReg+1
-        sta Seed
-        lsr
-        lsr
-        eor Seed
-        rts
-.include "scale.inc"
+        tax
+        tya
+        ldy Per
+        sta NoteTab,x           ; (the two together: a note may start at any time)
+        tya
+        sta NoteTab+1,x
+        dec Tmp+1
+        bne @note
+        jmp Idle
+Flat:   .repeat 51, I           ; the note table in minor
+        .if I = 3
+        .byte 96                ; E3 -> Eb3, and so on
+        .elseif I = 14 || I = 26 || I = 19 || I = 9 || I = 21
+        .byte I * 2 - 2         ; E4 E5 A4 B3 B4
+        .elseif I = 34
+        .byte 74                ; E6
+        .elseif I = 49
+        .byte 14                ; A3
+        .elseif I = 32
+        .byte 60                ; A5
+        .elseif I = 33
+        .byte 62                ; B5
+        .else
+        .byte I * 2
+        .endif
+        .endrepeat
+
 
 ; ---- the dark -------------------------------------------------------------------------------------------
 ; Eight tiles per kind of picture (sky, ground, bricks) stand for the eight columns of a 64 px cycle, and 32
