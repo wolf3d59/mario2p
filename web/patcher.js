@@ -40,7 +40,8 @@ async function findCart(data, carts) {
 }
 
 // Which co-op build a file already has, "old" for one made by an earlier version of this page, or null.
-function patchedWith(data, patches) {
+function patchedWith(data, patches, dark) {
+  if (dark && data.length === 16 + 0xC0000 && dark.sites.every(([a, hx]) => a < 0x8000 || hexBytes(hx).every((v, i) => data[(a < 0xC000 ? 16 - 0x8000 : 16 + 0x80000 - 0x10000) + a + i] === v))) return "dark";
   if (data.length === 16 + 0xC000 && data[5] === 2 && data[6] === 0x31) return "old";
   for (const build of ["nes", "pal"]) for (const mode of ["easy", "medium", "hard"])
     if (data.length === 16 + 0xC000 && patches[build][mode].every(([a, hx]) => { const o = a >= 0x8000 ? 16 + a - 0x8000 : 16 + 0xA000 + a - 0x6000, b = hexBytes(hx); return b.every((v, i) => data[o + i] === v); })) return mode;
@@ -64,6 +65,57 @@ function patchRom(cart, patch) {
     const o = chr0 + t * 16, p0 = out.slice(o, o + 8), p1 = out.slice(o + 8, o + 16);
     for (let i = 0; i < 8; i++) { out[o + i] = p0[i] ^ p1[i]; out[o + 8 + i] = p0[i]; }
   }
+  return out;
+}
+
+// ---- Dark Luigi: one player, chased. An MMC3 board again, with 512 KB of program ROM (our code in bank 2, his route from
+// bank 3 on) and 256 KB of tiles. Everything that comes from the game is made here, from the player's own cartridge: the
+// scale the music goes wrong on, and the tiles of the fade (sky, ground, bricks and hills dissolving into black).
+// dark = dist/dark-nes.json: {sites, code, scale: [offset, notes], route, records}; the same steps as dark/build.py.
+async function inflate(b64) {
+  const z = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  return new Uint8Array(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+}
+const FADE_BASE = [0xD0, 0xD8, 0xE0, 0xF0, 0xF8], FADE_GROUND = [[0xB4, 0xB5], [0xB6, 0xB7], [0x47, 0x47], [0x26, 0x26]];
+const FADE_SETS = [[3, FADE_GROUND], [0, FADE_GROUND], [0, [[0x5D, 0x5D], [0x5E, 0x5E], [0x2A, 0x2A], [0x40, 0x40]]], [3, [[0xA4, 0xEA], [0xE9, 0xEB]]]];   // day, night, castle, water: the colour of the dark, tiles by column parity
+// 32 copies of the last 1 KB of background tiles for each scenery, one for every 2 px the edge moves; 44 px wide, ordered dither
+function fadeTiles(chr) {
+  const out = new Uint8Array(4 * 32 * 1024), WIDE = 44, GRACE = 16;
+  const bayer = (x, y) => { let v = 0; for (let b = 0; b < 3; b++) { const i = x >> b & 1, j = y >> b & 1; v += (j ? (i ? 1 : 3) : (i ? 2 : 0)) << 2 * (2 - b); } return (v + 0.5) / 64; };
+  let at = 0;
+  for (const [dark, kinds] of FADE_SETS) for (let step = 0; step < 32; step++, at += 1024) {
+    out.set(chr.subarray(0x1C00, 0x2000), at);
+    [[0x24, 0x24], ...kinds].forEach((pair, k) => { for (let c = 0; c < 8; c++) {
+      const from = 0x1000 + pair[c & 1] * 16, to = at + (FADE_BASE[k] + c - 0xC0) * 16, left = ((8 * c - 2 * step + GRACE) % 64 + 64) % 64 - GRACE;
+      for (let y = 0; y < 8; y++) {
+        let lo = 0, hi = 0;
+        for (let x = 0; x < 8; x++) {
+          const old = (chr[from + y] >> 7 - x & 1) | (chr[from + y + 8] >> 7 - x & 1) << 1, v = bayer(x, y) < 1 - (left + x) / WIDE ? dark : old;
+          lo = lo << 1 | v & 1; hi = hi << 1 | v >> 1;
+        }
+        out[to + y] = lo; out[to + y + 8] = hi;
+      }
+    } });
+  }
+  return out;
+}
+async function patchDark(cart, dark) {
+  if (cart.build !== "nes") throw new Error("Dark Luigi needs the Japan, USA or World cartridge");
+  const out = new Uint8Array(16 + 0x80000 + 0x40000).fill(0xFF), prg = cart.prg.slice(), ram = new Uint8Array(0x2000).fill(0xFF), chr = cart.chr.slice();
+  out.set([0x4E, 0x45, 0x53, 0x1A, 32, 32, 0x41, 0, 1, 0], 0); out.fill(0, 10, 16);
+  // the scale: which entries of the game's note table are notes, low to high
+  const notes = []; for (let i = 0; i < 102; i += 2) { const p = cart.prg[0x7F00 + i] << 8 | cart.prg[0x7F01 + i]; if (p & 255 && p >= 0x1C && p <= 0x400) notes.push([p, i]); }
+  notes.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  const [scaleAt, scaleLen] = dark.scale; if (notes.length !== scaleLen) throw new Error("this copy's music table is damaged");
+  for (const [addr, hx] of dark.sites) { const b = hexBytes(hx); if (addr >= 0x8000) prg.set(b, addr - 0x8000); else ram.set(b, addr - 0x6000); }
+  for (const t of TILES) for (let i = t * 16; i < t * 16 + 8; i++) { const a = chr[i], b = chr[i + 8]; chr[i] = a ^ b; chr[i + 8] = a; }     // his colours, as in co-op
+  chr.set([0, 0x42, 0x66, 0x44, 0x66, 0, 0, 0, 0, 0, 0, 0x22, 0, 0, 0, 0], 0x75 * 16);                                                         // his eyes
+  const code = new Uint8Array(0x2000); code.set(await inflate(dark.code)); notes.forEach(([, i], k) => { code[scaleAt + k] = i; });
+  const d = await inflate(dark.route), n = dark.records, route = new Uint8Array(4 * n);                                                      // stored as differences, field by field
+  for (let f = 0; f < 4; f++) for (let i = 0, v = 0; i < n; i++) route[4 * i + f] = v = v + d[f * n + i] & 255;
+  const P = 16, T = 16 + 0x80000;
+  out.set(prg.subarray(0, 0x4000), P); out.set(code, P + 0x4000); out.set(route, P + 0x6000); out.set(prg.subarray(0x4000), P + 0x80000 - 0x4000);
+  out.set(chr, T); out.set(ram, T + 0x2000); out.set(fadeTiles(chr), T + 0x4000);
   return out;
 }
 
@@ -133,4 +185,4 @@ function makeIps(old, neu) {
   return new Uint8Array(out);
 }
 
-if (typeof module !== "undefined") module.exports = { findCart, patchedWith, patchRom, makeIps, TILES, isFds, fdsHeader, checkDisk, patchDisk };
+if (typeof module !== "undefined") module.exports = { patchDark, fadeTiles, findCart, patchedWith, patchRom, makeIps, TILES, isFds, fdsHeader, checkDisk, patchDisk };

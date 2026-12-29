@@ -72,6 +72,20 @@ The browser page also plays a cartridge ROM in place, two players: drop the file
 (`web/player.js`) loads the Mesen emulator from https://fireflyk64.github.io/fsub/nes/; no emulator is in this
 repository.
 
+### Dark Luigi (one player, cartridge)
+
+A different game from the same parts: you play Mario, and a completely dark Luigi hunts you along the route of our
+recorded full run. What he has passed dissolves into black. He only ever moves forward, slows down and speeds up with
+you, and in 8-4 runs at your own average from the rest of the game: play it better than that and you win. The closer he
+is, the more notes of the music are swapped for their neighbours (the trick is from level 4 of
+[anderrh/geometrydash](https://github.com/anderrh/geometrydash)).
+
+It is the fourth choice on the patcher page, for the Japan, USA or World cartridge. The page and
+`python3 dark/build.py "Super Mario Bros. (World).nes" dark-luigi.nes` (needs numpy and cc65) make the same file.
+`dist/dark-nes.json` has only our code and the route; the fading tiles and the scale are worked out from your own ROM.
+There is no IPS patch, because the game's program is in another place in the new file and the patch would contain it.
+The code is `dark/dark.s`.
+
 ### Difficulty
 
 Three scripts differ only in what a lost life costs. Use one per session; to change, reload the disk first.

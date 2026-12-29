@@ -65,15 +65,16 @@
 <h2>1. Choose your ROM</h2>
 <div id="drop"><p>Drop the ROM, <i>Super Mario Bros. (Japan, USA)</i> / <i>(World)</i> or <i>(Europe)</i>, a <code>.nes</code> or Disk System <code>.fds</code> here</p><input type="file" id="rom" aria-label="ROM or disk image"></div>
 <p id="status" role="status"></p>
-<div id="go" hidden><button class="shiny" id="playBtn">&#9654;&#xFE0E; Play now, 2 players</button></div>
+<div id="go" hidden><button class="shiny" id="playBtn"><span>&#9654;&#xFE0E;</span> Play now, 2 players</button></div>
 <p class="fine"><i>Your file is read by this page in your browser. It is not uploaded anywhere, and this page contains no part of the game.</i></p>
 </div>
 
 <div class="card">
-<h2>2. Choose a difficulty</h2>
+<h2>2. Choose a game</h2>
 <label class="opt"><input type="radio" name="mode" value="easy" data-name="normal" checked> <b>Normal</b>: a lost brother returns at a pipe</label>
 <label class="opt"><input type="radio" name="mode" value="medium" data-name="hard"> <b>Hard</b>: he returns at the next level</label>
 <label class="opt"><input type="radio" name="mode" value="hard" data-name="expert"> <b>Expert</b>: both start the level again</label>
+<label class="opt"><input type="radio" name="mode" value="dark" data-name="Dark Luigi"> <b>Dark Luigi</b>: one player. He hunts you, and the screen goes dark behind him</label>
 </div>
 
 <div class="card row">
@@ -117,6 +118,7 @@ When a brother dies, he is back at the next pipe or level (normal) or at the nex
 
 <h2 class="later">About the downloaded files</h2>
 <p>The patched file runs as it is. The IPS patch turns the same original file into it, for emulators and handhelds that apply patches themselves: give it the same name as the original, with <code>.ips</code> in place of <code>.nes</code> or <code>.fds</code>.</p>
+<p>Dark Luigi is one player against a Luigi who follows our recorded run. He speeds up and slows down with you, and in 8-4 he runs at your own average from the rest of the game. The closer he is, the more the music goes out of tune. His dark is made from the tiles of your own cartridge, in your browser. There is no IPS patch for it.</p>
 <p>A brother who is out also comes back after a vine. In normal and hard, a life is lost only when the brother left alone dies too.</p>
 <p>Cartridge: the patched ROM is mapper 4 (MMC3) with 8 KB of RAM on the board, in place of mapper 0. Disk System: you still need the Disk System BIOS, as for the original disk. Details and source: <a href="https://github.com/wolf3d59/mario2p">github.com/wolf3d59/mario2p</a>.</p>
 </main>
@@ -124,6 +126,7 @@ When a brother dies, he is back at the next pipe or level (normal) or at the nex
 <script>
 const FDS_SHA1 = "@@FDSSHA@@", CARTS = @@CARTS@@;
 const PATCHES = @@PATCHES@@;
+const DARK = @@DARK@@;
 @@JS@@
 @@PLAYERJS@@
 (function () {
@@ -131,9 +134,12 @@ const PATCHES = @@PATCHES@@;
   let rom = null, cart = null, name = "smb", kind = "nes", done = null, turn = 0;      // done: the co-op build a dropped file already has
   function say(text, cls) { status.textContent = text; status.className = cls || ""; }
   const chosen = () => document.querySelector("input[name=mode]:checked"), label = mode => document.querySelector("input[name=mode][value=" + mode + "]").dataset.name;
+  let found = ["", ""];                          // what the file is; the line under it also says if the chosen game does not go with it
   function show() {
-    const ok = !!rom, nes = ok && kind === "nes";
-    $("dl-rom").disabled = !ok || !!done; $("dl-ips").disabled = !ok || !!done || (nes && !cart.ips); $("go").hidden = $("play2").disabled = !nes; $("play2").classList.toggle("primary", nes);
+    const dark = !done && chosen().value === "dark", no = rom && dark && (kind === "fds" || cart.build !== "nes"), ok = !!rom && !no, nes = ok && kind === "nes", solo = dark || done === "dark";
+    if (rom) { if (no) say("Dark Luigi needs the Japan, USA or World cartridge (.nes). This is the " + (kind === "fds" ? "Disk System" : "European") + " version, so choose one of the others.", "warn"); else say(...found); }
+    $("playBtn").lastChild.textContent = " Play now, " + (solo ? "1 player" : "2 players"); $("dl-ips").title = dark ? "Not for Dark Luigi: it moves parts of the game around, so a patch file would contain them" : "";
+    $("dl-rom").disabled = !ok || !!done; $("dl-ips").disabled = !ok || !!done || dark || (nes && !cart.ips); $("go").hidden = $("play2").disabled = !nes; $("play2").classList.toggle("primary", nes);
   }
   async function open(f) {
     const mine = ++turn; rom = cart = done = null; show(); if (!f) { say(""); return; }
@@ -144,9 +150,9 @@ const PATCHES = @@PATCHES@@;
         k = "fds"; const h = fdsHeader(data), why = checkDisk(data, await sha1(data.slice(h, h + 65500)), FDS_SHA1);
         if (why) { if (mine === turn) say(why, "bad"); return; }
         text = "This is the right disk image (Disk System). Download the patched disk below.";
-      } else if ((d = patchedWith(data, PATCHES)) === "old") {
+      } else if ((d = patchedWith(data, PATCHES, DARK)) === "old") {
         if (mine === turn) say("This file was patched with an earlier version of this page. Choose your original ROM to get the new version, which runs smoothly.", "bad"); return;
-      } else if (d) text = "This ROM already has the co-op patch (" + label(d) + "). It is ready to play.";
+      } else if (d) text = d === "dark" ? "This ROM already has Dark Luigi in it. It is ready to play." : "This ROM already has the co-op patch (" + label(d) + "). It is ready to play.";
       else {
         c = await findCart(data, CARTS);
         if (c.error) { if (mine === turn) say(c.error, "bad"); return; }
@@ -155,7 +161,7 @@ const PATCHES = @@PATCHES@@;
         if (!c.ips) text += " Its layout is unusual, so there is no IPS patch for it; the patched game is fine.";
       }
       if (mine !== turn) return;
-      rom = data; cart = c || { ips: false }; kind = k; done = d; name = f.name.replace(/[.](nes|fds|bin|rom|prg)$/i, ""); say(text, cls); show();
+      rom = data; cart = c || { ips: false }; kind = k; done = d; name = f.name.replace(/[.](nes|fds|bin|rom|prg)$/i, ""); found = [text, cls]; show();
     } catch (err) { if (mine === turn) say("Could not read the file: " + err.message, "bad"); }
   }
   $("rom").addEventListener("change", e => open(e.target.files[0]));
@@ -170,11 +176,12 @@ const PATCHES = @@PATCHES@@;
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
     a.download = fileName; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   }
-  // the radio's value is the build (easy, medium, hard); data-name is what the page calls it (normal, hard, expert)
-  function build() { const r = chosen(), mode = r.value; return [r.dataset.name, done ? rom : kind === "fds" ? patchDisk(rom, PATCHES.fds[mode]) : patchRom(cart, PATCHES[cart.build][mode])]; }
-  for (const id of ["playBtn", "play2"]) $(id).addEventListener("click", () => { const [mode, out] = build(); player.start(out, "Mario and Luigi, " + (done ? label(done) : mode) + " mode"); });
-  $("dl-rom").addEventListener("click", () => { const [mode, out] = build(); save(out, name + " (co-op " + mode + ")." + kind); });
-  $("dl-ips").addEventListener("click", () => { const [mode, out] = build(); save(makeIps(rom, out), name + " (co-op " + mode + ").ips"); });
+  // the radio's value is the build (easy, medium, hard, dark); data-name is what the page calls it (normal, hard, expert, Dark Luigi)
+  async function build() { const r = chosen(), mode = done || r.value; return [label(mode), done ? rom : mode === "dark" ? await patchDark(cart, DARK) : kind === "fds" ? patchDisk(rom, PATCHES.fds[mode]) : patchRom(cart, PATCHES[cart.build][mode])]; }
+  const tag = mode => mode === "Dark Luigi" ? " (Dark Luigi)" : " (co-op " + mode + ")", on = (id, what) => $(id).addEventListener("click", () => build().then(what).catch(err => say("Could not patch it: " + err.message, "bad")));
+  for (const id of ["playBtn", "play2"]) on(id, ([mode, out]) => mode === "Dark Luigi" ? player.start(out, "Dark Luigi", true) : player.start(out, "Mario and Luigi, " + mode + " mode"));
+  on("dl-rom", ([mode, out]) => save(out, name + tag(mode) + "." + kind));
+  on("dl-ips", ([mode, out]) => save(makeIps(rom, out), name + tag(mode) + ".ips"));
 })();
 </script>
 </body>

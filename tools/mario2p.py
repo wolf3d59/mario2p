@@ -485,7 +485,7 @@ def cmd_web(a):
     page = read("page.html"); js = read("patcher.js").replace('if (typeof module !== "undefined") module.exports', 'if (false) module.exports')
     patches = json.dumps({"nes": {v: load_patch("nes-" + v) for v in ("hard", "medium", "easy")}, "pal": {v: load_patch("pal-" + v) for v in ("hard", "medium", "easy")},
                           "fds": {"hard": load_patch("dual"), "medium": load_patch("medium"), "easy": load_patch("easy")}}, separators=(",", ":"))
-    page = page.replace("@@CARTS@@", json.dumps(CARTS, separators=(",", ":"))).replace("@@FDSSHA@@", FDS_SIDE_SHA1).replace("@@PATCHES@@", patches).replace("@@JS@@", js).replace("@@PLAYERCSS@@", read("player.css")).replace("@@PLAYERHTML@@", read("player.html")).replace("@@PLAYERJS@@", read("player.js"))
+    page = page.replace("@@CARTS@@", json.dumps(CARTS, separators=(",", ":"))).replace("@@FDSSHA@@", FDS_SIDE_SHA1).replace("@@PATCHES@@", patches).replace("@@DARK@@", open(os.path.join(DIST, "dark-nes.json")).read()).replace("@@JS@@", js).replace("@@PLAYERCSS@@", read("player.css")).replace("@@PLAYERHTML@@", read("player.html")).replace("@@PLAYERJS@@", read("player.js"))
     path = os.path.join(ROOT, "web", "index.html")
     open(path, "w", encoding="utf-8", newline="\n").write(page); print("wrote web/index.html")
 

@@ -46,7 +46,8 @@ for(const t of ['pointerdown','keydown','touchend','click']) addEventListener(t,
 const loadEmulator=()=>loading||(loading=new Promise((ok,no)=>{
   const s=document.createElement('script'); s.src=EMULATOR+'mesen.js'; s.crossOrigin='anonymous'; s.onload=ok; s.onerror=()=>no(new Error('the emulator did not load from fireflyk64.github.io'));
   document.head.appendChild(s);}).then(()=>Mesen({locateFile:f=>EMULATOR+f})).then(m=>{m._nes_init(rate); return m;}).catch(err=>{loading=null; throw err;}));
-const start=async(rom,name)=>{
+let solo=false;                                    // one player: nothing about Luigi's side
+const start=async(rom,name,one)=>{ solo=!!one; help.classList.toggle('solo',solo);
   box.hidden=false; document.body.classList.add('playing'); title=name; msg.textContent='Loading the emulator…'; running=true;
   history.pushState({play:1},'');
   try{
@@ -99,7 +100,7 @@ const pollPads=()=>{ const pads=[...(navigator.getGamepads?navigator.getGamepads
       if(B(12)) p.up=1; if(B(13)) p.down=1; if(B(14)) p.left=1; if(B(15)) p.right=1;
       const x=g.axes[0]||0, y=g.axes[1]||0; if(y<-0.5) p.up=1; if(y>0.5) p.down=1; if(x<-0.5) p.left=1; if(x>0.5) p.right=1;}
     s.pad=p;}); };
-addEventListener('gamepadconnected',()=>{ if(!box.hidden){const n=[...navigator.getGamepads()].filter(g=>g&&g.connected).length; say(n>1?'Two controllers: the first is Mario, the second Luigi':'Controller connected: Mario',4000);} });
+addEventListener('gamepadconnected',()=>{ if(!box.hidden){const n=[...navigator.getGamepads()].filter(g=>g&&g.connected).length; say(solo?'Controller connected':n>1?'Two controllers: the first is Mario, the second Luigi':'Controller connected: Mario',4000);} });
 const touch=seats[0].touch;
 for(const b of box.querySelectorAll('button[data-k]')){ const k=b.dataset.k, ids=new Set();
   const up=ev=>{ids.delete(ev.pointerId); if(!ids.size){delete touch[k]; b.classList.remove('on'); apply();}};
@@ -231,7 +232,7 @@ const tick=now=>{ if(!running||!emu) return; requestAnimationFrame(tick);
   try{
     watch(dt); const n=due(dt); for(let i=0;i<n;i++) frame(); if(n) draw();
   }catch(err){ if(errors++<3) console.error(err); }
-  const t=performance.now()<noteUntil?note:ac&&ac.state!=='running'?'Sound is off: tap or press a key':coarse?title:'Mario: arrows, Enter jump, right Shift run · Luigi: W A S D, G jump, F run · P: pause · Esc: back';
+  const t=performance.now()<noteUntil?note:ac&&ac.state!=='running'?'Sound is off: tap or press a key':coarse?title:solo?'Arrows: move · Enter, X or Space: jump · right Shift or Z: run · P: pause · Esc: back':'Mario: arrows, Enter jump, right Shift run · Luigi: W A S D, G jump, F run · P: pause · Esc: back';
   if(msg.textContent!==t) msg.textContent=t; };
 return {start,leave,get emu(){return emu;},get frames(){return frameNo;},get skin(){return skin;},get fps(){return fps;},get sound(){return soundOn();},get queue(){return level()/rate;}};
 })();
