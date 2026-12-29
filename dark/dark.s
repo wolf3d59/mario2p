@@ -85,6 +85,9 @@ Still:  .res 1                  ; for how long Mario has made no ground, all in 
 Flee:   .res 1                  ; has sprinted,
 Seen:   .res 1                  ; and has had him on the screen
 Delay0: .res 1
+AwayT:  .res 1                  ; a shell has hit him: for how long he stays away, in 16 frames
+FallV:  .res 1                  ; his fall: 4 * (speed + 4); $FF = out of sight
+Back:   .res 1                  ; he comes back into the same area: the dark that is there stays
 .segment "SHADOW"
 Shadow: .res 2048               ; the tiles of both nametables, 32 bytes a column
 
@@ -289,6 +292,8 @@ Dark:   lda Heavy               ; the song is held back; only the level's own, n
         sta Pace,x
         dex
         bpl :-
+        lda #0
+        sta AwayT
         jmp Menu
 :       ldx LastFC
         inx
@@ -314,7 +319,11 @@ Dark:   lda Heavy               ; the song is held back; only the level's own, n
         lda GameEngineSubroutine
         cmp #8
         beq Play
-        lda State               ; something scripted goes on (growing, flagpole, dying) and the game stands still
+        cmp #11                 ; Mario dies: that ends it
+        bne :+
+        lda #0
+        sta AwayT
+:       lda State               ; something scripted goes on (growing, flagpole, dying) and the game stands still
         cmp #2
         bne :+
         jmp Draw
@@ -326,6 +335,13 @@ Play:   lda State
         lda State
         cmp #2
         beq Run
+        jsr AwayTick
+        lda State
+        cmp #3
+        bne :+
+        jmp Gone
+:       lda AwayT               ; (Mario has left the area meanwhile)
+        bne @no
         lda Delay               ; the clock starts with Mario's first step
         cmp Delay0
         bne :+
@@ -350,6 +366,8 @@ Play:   lda State
 :       jsr Where
         lda RecY
         sta DY
+        lda Back
+        bne @no
         jmp FadeReset
 @no:    rts
 Run:    CMP16 DX, MX            ; sent far back by a maze: he starts again too
@@ -365,6 +383,10 @@ Run:    CMP16 DX, MX            ; sent far back by a maze: he starts again too
         jsr Glide
         jsr Fade
         jsr Draw
+        jsr Shells
+        lda State
+        cmp #2
+        bne :+
 ; ---- caught? ----
         lda DX
         clc
@@ -386,7 +408,9 @@ NewTab: .word $0140, 0          ; Pace, Vel
         .word $00C0             ; Ratio
 
 ; ---- a new area ------------------------------------------------------------------------------------
-Setup:  MOV16 StartX, MX
+Setup:  lda #0
+        sta Back
+        MOV16 StartX, MX
         MOV16 MaxX, MX
         sta RefX+1
         lda MX
@@ -1201,6 +1225,158 @@ Ease:   ldx Level
         sbc T0+1
         sta Ratio+1
 @rts:   rts
+
+; ---- a kicked shell gets rid of him for 20 seconds -------------------------------------------------------------
+AWAY    = 75                    ; * 16 frames
+Shells: lda OnScr
+        beq @rts
+        lda WorldNumber         ; (1-1 stays as it is)
+        ora LevelNumber
+        beq @rts
+        ldx #2                  ; three of the five one frame, two the next
+        lda FrameCounter
+        lsr
+        bcc @even
+        ldx #4
+        lda Enemy_State,x
+        bmi @shell
+@odd:   dex
+        lda Enemy_State,x
+        bmi @shell
+        rts
+@even:  lda Enemy_State,x
+        bmi @shell
+@next:  dex
+        bpl @even
+@rts:   rts
+@shell: lda Enemy_X_Speed,x     ; only one that rolls his way
+        bpl @miss
+        lda Enemy_Flag,x
+        beq @miss
+        lda Enemy_ID,x          ; turtles and beetles only
+        cmp #5
+        bcs @miss
+        lda Enemy_X_Position,x  ; T0 = its place - his + 14: 0 to 28?
+        clc
+        adc #14
+        sta T0
+        lda Enemy_PageLoc,x
+        adc #2
+        sta T0+1
+        lda T0
+        sec
+        sbc DX
+        tay
+        lda T0+1
+        sbc DX+1
+        bne @miss
+        cpy #29
+        bcs @miss
+        lda Enemy_Y_Position,x  ; and height: 24 px above to 40 below his top
+        clc
+        adc #24
+        bcs @low
+        sec
+        sbc DY
+        bcc @miss
+        cmp #64
+        bcc @hit
+        bcs @miss
+@low:   sbc DY                  ; (carry set)
+        cmp #64
+        bcc @hit
+@miss:  cpx #4
+        beq @odd
+        cpx #3
+        beq @rts
+        bne @next
+@hit:   lda #3
+        sta State
+        lda #AWAY
+        sta AwayT
+        lda #0
+        sta FallV
+        sta OnScr
+        sta Mood
+        lda #$08                ; the smack of a shell
+        sta Square1SoundQueue
+        lda #0
+        jmp Calmed
+AwayTick: lda Player_Y_HighPos  ; Mario falls into a pit: that ends it too
+        cmp #2
+        bcc @t
+        lda #0
+        sta AwayT
+@t:     lda FrameCounter
+        and #15
+        bne :+
+        lda AwayT
+        beq :+
+        dec AwayT
+:       rts
+; State 3: he falls out of the picture upside down, then he is away
+Gone:   lda AwayT
+        bne @fall
+        lda #1                  ; back, from the left edge
+        sta State
+        sta Delay
+        sta Back
+        rts
+@fall:  lda FallV
+        cmp #$FF
+        beq @rts
+        cmp #40
+        bcs :+
+        inc FallV
+:       lsr
+        lsr
+        sec
+        sbc #4
+        bcs @down
+        adc DY                  ; up (carry clear)
+        bcs @put
+        lda #0
+        beq @put
+@down:  clc
+        adc DY
+        bcs @out
+        cmp #$F0
+        bcc @put
+@out:   lda #$FF
+        sta FallV
+@rts:   rts
+@put:   sta DY
+        jsr Draw
+        lda $0228               ; (not drawn: out of sight at the side)
+        cmp DY
+        bne @rts
+        lda #$F8                ; no eyes
+        sta $0200
+        lda DY                  ; the rows the other way round, each upside down
+        clc
+        adc #24
+        ldy #0
+@row:   tax
+        cmp DY                  ; below the picture?
+        bcs :+
+        ldx #$F8
+:       pha
+        txa
+        sta $0228,y
+        sta $022C,y
+        lda #$81
+        sta $022A,y
+        sta $022E,y
+        tya
+        clc
+        adc #8
+        tay
+        pla
+        sec
+        sbc #8
+        cpy #32
+        bne @row
+        rts
 
 ; ---- the title screen: easy, medium, hard ------------------------------------------------------------------
 PADS    = $074A                 ; the buttons that are down (the game's JoypadBitMask)

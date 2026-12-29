@@ -87,6 +87,8 @@ lets go. After 1-1, on easy and medium, he comes and goes: a sprint while he is 
 less from world to world, but if Mario goes back or makes no ground for 3.5 seconds he comes for him. In 1-2 on easy he
 also leaves by himself after 5 seconds.
 
+A kicked shell that hits him gets rid of him for 20 seconds, on every setting (not in 1-1).
+
 It is the fourth choice on the patcher page, for the Japan, USA or World cartridge. The page and
 `python3 dark/build.py "Super Mario Bros. (World).nes" dark-luigi.nes` (needs numpy and cc65) make the same file.
 `dist/dark-nes.json` has only our code and the route; the fading tiles are worked out from your own ROM.
