@@ -662,10 +662,11 @@ return {start,leave,get emu(){return emu;},get frames(){return frameNo;},get ski
   }
   // the radio's value is the build (easy, medium, hard, dark); data-name is what the page calls it (normal, hard, expert, Dark Luigi)
   async function build() { const r = chosen(), mode = done || r.value; return [label(mode), done ? rom : mode === "dark" ? await patchDark(cart, DARK) : kind === "fds" ? patchDisk(rom, PATCHES.fds[mode]) : patchRom(cart, PATCHES[cart.build][mode])]; }
-  const tag = mode => mode === "Dark Luigi" ? " (Dark Luigi)" : " (co-op " + mode + ")", on = (id, what) => $(id).addEventListener("click", () => build().then(what).catch(err => say("Could not patch it: " + err.message, "bad")));
+  const named = (mode, ext) => (name + (mode === "Dark Luigi" ? " " : " co-op ") + mode).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") + "." + ext,      // no spaces or capitals
+     on = (id, what) => $(id).addEventListener("click", () => build().then(what).catch(err => say("Could not patch it: " + err.message, "bad")));
   for (const id of ["playBtn", "play2"]) on(id, ([mode, out]) => mode === "Dark Luigi" ? player.start(out, "Dark Luigi", true) : player.start(out, "Mario and Luigi, " + mode + " mode"));
-  on("dl-rom", ([mode, out]) => save(out, name + tag(mode) + "." + kind));
-  on("dl-ips", ([mode, out]) => save(makeIps(rom, out), name + tag(mode) + ".ips"));
+  on("dl-rom", ([mode, out]) => save(out, named(mode, kind)));
+  on("dl-ips", ([mode, out]) => save(makeIps(rom, out), named(mode, "ips")));
 })();
 </script>
 </body>
