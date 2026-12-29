@@ -79,6 +79,7 @@ recorded full run. What he has passed dissolves into black. He only ever moves f
 you, and in 8-4 runs at your own average from the rest of the game: play it better than that and you win. The closer he
 is, the more notes of the music are swapped for their neighbours (the trick is from level 4 of
 [anderrh/geometrydash](https://github.com/anderrh/geometrydash)).
+When he is very close the song also runs down, to a bit over half speed, and it picks up again as you get away.
 
 It is the fourth choice on the patcher page, for the Japan, USA or World cartridge. The page and
 `python3 dark/build.py "Super Mario Bros. (World).nes" dark-luigi.nes` (needs numpy and cc65) make the same file.

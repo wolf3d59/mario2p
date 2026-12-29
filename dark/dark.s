@@ -60,6 +60,8 @@ Hit:    .res 1
 Seed:   .res 1
 Wrong:  .res 1                  ; how many notes have been spoiled,
 Which:  .res 64                 ; and which, in order
+Heavy:  .res 1                  ; how much the song is held back, 1/256,
+Held:   .res 1                  ; and what has added up
 NoteTab: .res 102               ; the music's note table, to be spoiled
 .align 256
 TY:     .res 256                ; Mario's trail by X / 4
@@ -112,6 +114,7 @@ PlainTiles:
         bpl :-
         lda #0
         sta Wrong
+        sta Heavy
         lda OperMode
         rts
 MusSqu2: ldx #4
@@ -290,6 +293,7 @@ Run:    CMP16 DX, MX            ; sent far back by a maze: he starts again too
         jsr Where
         jsr Glide
         jsr Detune
+        jsr Drag
         jsr Fade
         jsr Draw
 ; ---- caught? ----
@@ -969,6 +973,47 @@ Detune: lda #0
         lda NoteTab+1,x
         sta NoteTab+1,y
         rts
+; The song also runs down like a carousel when he is very close: now and then every voice's count is held for a
+; frame. From 64 px on, down to a bit over half speed; it gives way and picks up again little by little.
+SLOW = 64
+Drag:   ldy #0
+        lda OnScr
+        beq @have
+        SUB16 MX, DX
+        bne @have
+        cpx #SLOW
+        bcs @have
+        stx T0
+        lda #SLOW
+        sbc T0                  ; (carry clear: one less)
+        asl
+        tay
+@have:  cpy Heavy
+        beq @hold
+        bcs @more
+        dec Heavy
+        jmp @hold
+@more:  inc Heavy               ; (it sinks three times as fast as it recovers)
+        cpy Heavy
+        beq @hold
+        inc Heavy
+        cpy Heavy
+        beq @hold
+        inc Heavy
+@hold:  lda AreaMusicBuffer     ; only the level's own song, never the jingles that the game waits for
+        beq @out
+        lda EventMusicBuffer
+        bne @out
+        lda Held
+        clc
+        adc Heavy
+        sta Held
+        bcc @out
+        inc Squ2_NoteLenCounter
+        inc Squ1_NoteLenCounter
+        inc Tri_NoteLenCounter
+        inc Noise_BeatLenCounter
+@out:   rts
 Random: lda Seed
         asl
         asl
